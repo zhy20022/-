@@ -16,6 +16,7 @@ import { SeasonTabs } from '../components/SeasonTabs'
 import { getSeasonNumber } from '../services/seasons'
 import { EQUIPMENT_SLOTS, equipmentPieces } from '../services/characterEquipment'
 import { Shield, Swords } from 'lucide-react'
+import { getDungeonArtwork } from '../services/cultivationArtwork'
 
 interface DungeonProgress {
   completion_count: number
@@ -666,6 +667,9 @@ const DungeonPage: React.FC = () => {
                   className={`dungeon-card element-themed ${!dungeon.is_unlocked ? 'locked' : ''}`}
                   style={elementThemeStyle(dungeon.attribute_type)}
                 >
+                  <img className="dungeon-artwork"
+                    src={getDungeonArtwork(dungeon.attribute_type, normalizeDungeonType(dungeon.dungeon_type))}
+                    alt="" loading="lazy" decoding="async" />
                   <div className="dungeon-header">
                     <h3>{normalizeDungeonType(dungeon.dungeon_type) === 'SINGLE'
                       ? `${getAttributeName(dungeon.attribute_type)}属性经验本` : dungeon.name}</h3>
@@ -725,6 +729,7 @@ const DungeonPage: React.FC = () => {
                         )}
                         <button
                           className="btn-start"
+                          data-ui-sound="long"
                           onClick={() => handleStartDungeon(dungeon)}
                         >
                           开始挑战

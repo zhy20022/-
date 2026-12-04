@@ -4,7 +4,7 @@ import { useAuthStore } from '../stores/authStore'
 import { getOnlineApiBase, isFormalOnlineMode } from '../config'
 import './LoginPage.css'
 
-const LoginPage: React.FC = () => {
+const LoginPage: React.FC<{ audioControls: React.ReactNode }> = ({ audioControls }) => {
   const [username, setUsername] = useState('')
   const [password, setPassword] = useState('')
   const [error, setError] = useState('')
@@ -66,6 +66,7 @@ const LoginPage: React.FC = () => {
   return (
     <div className="login-page">
       <div className="login-container">
+        {audioControls}
         <h1>灾异志</h1>
         <h2>登录</h2>
         {isFormalOnlineMode() && backendState !== 'ready' && (

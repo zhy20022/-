@@ -31,6 +31,33 @@
 .app .orientation-toggle.top-right { top: 22px; left: max(18px, calc((100% - 1368px) / 2)); right: auto; width: 36px; height: 36px; min-height: 36px; padding: 6px; z-index: 20; }
 .app .orientation-toggle .orientation-label { display: none; }
 .app .game-content :is(.online-progress-header, .online-admin-header, .world-boss-header, .team-records-header) { background: none; color: var(--text-strong); border: 0; padding: 0 0 12px; }
+.cultivation-city-art, .cultivation-dungeon-art {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 4px;
+  padding: 18px 24px;
+  margin-bottom: 12px;
+  border-radius: 6px;
+  color: #fff1c8;
+}
+.cultivation-city-art {
+  min-height: 230px;
+  background: linear-gradient(90deg, #092d2ddd, transparent 64%),
+    #205a54 url('../assets/cultivation/floating-isles.webp') center 48% / cover no-repeat;
+}
+.cultivation-dungeon-art {
+  min-height: 142px;
+  background: linear-gradient(90deg, #3e1816ee, transparent 76%),
+    #663934 url('../assets/cultivation/sword-tomb.webp') center 43% / cover no-repeat;
+}
+.cultivation-city-art span { font-weight: 700; }
+.cultivation-city-art h2, .cultivation-dungeon-art h2 {
+  font-family: 'Songti SC', SimSun, serif;
+  font-size: 29px;
+  line-height: 1.2;
+}
+.cultivation-city-art h2 { font-size: 36px; color: #fffdf0; }
 @media (max-width: 768px) {
   .app.mobile-shell-active .game-frame { padding-top: calc(72px + env(safe-area-inset-top)); padding-bottom: calc(82px + env(safe-area-inset-bottom)); }
   .app.mobile-shell-active .game-content [class$="-page"] { min-height: 0; padding: 0; }
@@ -39,4 +66,9 @@
   .game-top-key { bottom: calc(78px + env(safe-area-inset-bottom)); right: 12px; }
   .app .orientation-toggle.top-right { top: 78px; left: 12px; }
   .app .game-content :is(.page-container, .menu-container, .materials-container, .enhancement-container, .battle-container, .shop-container, .social-container, .quest-container, .achievement-container, .multiplayer-container) { padding: 10px; }
+  .cultivation-city-art, .cultivation-dungeon-art { padding: 14px 16px; }
+  .cultivation-city-art { min-height: 180px; }
+  .cultivation-dungeon-art { min-height: 110px; }
+  .cultivation-city-art h2 { font-size: 29px; }
+  .cultivation-dungeon-art h2 { font-size: 24px; }
 }

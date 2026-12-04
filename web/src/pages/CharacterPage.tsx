@@ -17,6 +17,7 @@ import CharacterLoadout from '../components/CharacterLoadout'
 import CharacterStars from '../components/CharacterStars'
 import { EQUIPMENT_SLOTS, equipmentPieces } from '../services/characterEquipment'
 import characterStories from '../../../data/content/character-stories.json'
+import { getCharacterPortraits } from '../services/cultivationArtwork'
 import '../components/CharacterLoadout.css'
 
 interface CharacterStats {
@@ -617,6 +618,7 @@ const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
   const [sweepingExp, setSweepingExp] = useState(false)
   const [illustrationStatus, setIllustrationStatus] = useState<IllustrationStatus | null>(null)
   const [illustrationFeedback, setIllustrationFeedback] = useState<string | null>(null)
+  const [portraitVariant, setPortraitVariant] = useState(0)
   const [exchangingIllustrationId, setExchangingIllustrationId] = useState<string | null>(null)
   
   const battleSoulInfo = battleSoulData[character.attribute_type]
@@ -646,9 +648,11 @@ const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
     return parts.length > 0 ? parts.join(' / ') : '无属性加成'
   }
   const rawIllustrations = character.equipment?.illustrations
-  const illustrationImagePath = typeof rawIllustrations === 'string'
+  const selectedIllustration = typeof rawIllustrations === 'string'
     ? rawIllustrations
     : illustrationStatus?.character?.selected_path || rawIllustrations?.selected_path || null
+  const basePortraits = getCharacterPortraits(character)
+  const illustrationImagePath = selectedIllustration || basePortraits[portraitVariant] || basePortraits[0]
   const getExclusiveInfo = (item: any) => item?.exclusive_info || item?.item_data?.exclusive_info || {}
 
   useEffect(() => {
@@ -1307,7 +1311,7 @@ const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
           <div className="illustration-section">
             <div className="illustration-container">
               <div
-                className="illustration-placeholder element-themed"
+                className={`illustration-placeholder element-themed${!selectedIllustration && illustrationImagePath ? ' base-portrait' : ''}`}
               >
                 {illustrationImagePath ? (
                   <img 
@@ -1323,6 +1327,12 @@ const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
                 )}
               </div>
             </div>
+            {!selectedIllustration && basePortraits.length > 1 && (
+              <div className="base-portrait-variants" aria-label="基础立绘">
+                <button type="button" aria-pressed={portraitVariant === 0} onClick={() => setPortraitVariant(0)}>男版</button>
+                <button type="button" aria-pressed={portraitVariant === 1} onClick={() => setPortraitVariant(1)}>女版</button>
+              </div>
+            )}
           </div>
           
           {/* 标签页 */}

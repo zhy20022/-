@@ -3,14 +3,19 @@
   justify-content: center;
   align-items: center;
   min-height: 100vh;
+  min-height: 100dvh;
   padding: 20px;
+  background: linear-gradient(#123e3b17, #123e3b30) center / cover,
+    #315a55 url('../assets/cultivation/immortal-gate.webp') center 48% / cover no-repeat;
 }
 
 .login-container {
-  background: white;
-  padding: 40px;
-  border-radius: 10px;
-  box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+  position: relative;
+  background: #fffef7ee;
+  padding: 56px 40px 40px;
+  border: 1px solid #f7e7b7;
+  border-radius: 8px;
+  box-shadow: 0 16px 50px #13353555;
   width: 100%;
   max-width: 400px;
 }
@@ -18,7 +23,9 @@
 .login-container h1 {
   text-align: center;
   margin-bottom: 10px;
-  color: #667eea;
+  color: #224f48;
+  font-family: 'Songti SC', SimSun, serif;
+  font-size: 38px;
 }
 
 .login-container h2 {
@@ -87,12 +94,32 @@ button:disabled {
 }
 
 .register-link a {
-  color: #667eea;
+  color: #215e55;
   text-decoration: none;
 }
 
 .register-link a:hover {
   text-decoration: underline;
+}
+
+.login-container button:not(.interface-sound-toggle):enabled {
+  background: #24635a;
+}
+
+.login-container button:not(.interface-sound-toggle):hover:enabled {
+  background: #19483f;
+}
+
+@media (max-width: 520px) {
+  .login-page {
+    align-items: flex-end;
+    padding-top: min(24dvh, 160px);
+    background-position: center, 60% center;
+  }
+
+  .login-container {
+    padding: 56px 22px 24px;
+  }
 }
 
 

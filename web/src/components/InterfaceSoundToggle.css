@@ -1,0 +1,47 @@
+.app .interface-sound-toggle {
+  width: 40px;
+  height: 40px;
+  min-height: 40px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  color: #215a56;
+  background: #f8fdfb;
+  border: 1px solid #bdd4ce;
+  border-radius: 6px;
+}
+
+.app .interface-sound-toggle:hover {
+  color: #174640;
+  background: #e2f2ec;
+}
+
+.interface-audio-controls {
+  position: absolute;
+  display: flex;
+  gap: 5px;
+  top: 6px;
+  right: 0;
+}
+
+.interface-sound-toggle[aria-pressed="false"] {
+  opacity: .68;
+  border-style: dashed;
+}
+
+.app .game-page-heading-with-home .interface-audio-controls {
+  right: 48px;
+}
+
+.app .game-page-heading {
+  padding-right: 92px;
+}
+
+.game-page-heading.game-page-heading-with-home {
+  padding-right: 140px;
+}
+
+.login-container .interface-audio-controls {
+  top: 10px;
+  right: 10px;
+}

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react'
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { useAuthStore } from './stores/authStore'
 import { useOrientation } from './hooks/useOrientation'
@@ -12,6 +12,8 @@ import './App.css'
 import SeasonScope from './components/SeasonTabs'
 import './compact-layout.css'
 import GameFrame from './components/GameFrame'
+import { useInterfaceSound } from './hooks/useInterfaceSound'
+import InterfaceSoundToggle from './components/InterfaceSoundToggle'
 
 const CharacterPage = lazy(() => import('./pages/CharacterPage'))
 const DungeonPage = lazy(() => import('./pages/DungeonPage'))
@@ -38,6 +40,8 @@ function App() {
   const { isPortrait, isMobile } = useOrientation()
   const [isTransitioning, setIsTransitioning] = useState(false)
   const [sessionReady, setSessionReady] = useState(() => !isFormalOnlineMode() || isAuthenticated)
+  const { onInterfaceClick, ...audioSettings } = useInterfaceSound()
+  const audioControls = <InterfaceSoundToggle {...audioSettings} />
 
   const shellHiddenRoutes = ['/login', '/register', '/battle', '/dungeons/multiplayer']
   const showMobileShell = isAuthenticated && !shellHiddenRoutes.some((path) => location.pathname.startsWith(path))
@@ -76,25 +80,26 @@ function App() {
   if (!sessionReady) return <div role="status">正在恢复登录状态…</div>
 
   return (
-    <div className={containerClassName}>
+    <div className={containerClassName} onClickCapture={onInterfaceClick}>
       {/* 横竖屏切换按钮 - 仅在已登录时显示 */}
       {isAuthenticated && <OrientationToggle position="top-right" />}
       {showMobileShell && <MobileGameShell />}
       
       <Suspense fallback={<div role="status">加载中...</div>}>
-        {isAuthenticated ? <GameFrame>
+        {isAuthenticated ? <GameFrame audioControls={audioControls}>
         {seasonalRoute && isAuthenticated ? <SeasonScope key={location.pathname}><GameRoutes isAuthenticated={isAuthenticated} /></SeasonScope>
           : <GameRoutes isAuthenticated={isAuthenticated} />}
-        </GameFrame> : <GameRoutes isAuthenticated={isAuthenticated} />}
+        </GameFrame> : <GameRoutes isAuthenticated={isAuthenticated}
+          login={<LoginPage audioControls={audioControls} />} />}
       </Suspense>
     </div>
   )
 }
 
-function GameRoutes({ isAuthenticated }: { isAuthenticated: boolean }) {
+function GameRoutes({ isAuthenticated, login }: { isAuthenticated: boolean; login?: ReactNode }) {
   return (
       <Routes>
-        <Route path="/login" element={!isAuthenticated ? <LoginPage /> : <Navigate to="/" />} />
+        <Route path="/login" element={isAuthenticated ? <Navigate to="/" /> : login} />
         <Route path="/register" element={!isAuthenticated ? <RegisterPage /> : <Navigate to="/login" />} />
         <Route path="/" element={isAuthenticated ? <MainMenu /> : <Navigate to="/login" />} />
         <Route path="/characters" element={isAuthenticated ? <CharacterPage /> : <Navigate to="/login" />} />

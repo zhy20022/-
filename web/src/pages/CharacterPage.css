@@ -708,6 +708,30 @@
   object-fit: cover;
 }
 
+.base-portrait .illustration-image {
+  object-fit: contain;
+}
+
+.base-portrait-variants {
+  display: flex;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.app .base-portrait-variants button {
+  width: auto;
+  padding: 7px 14px;
+  background: white;
+  color: var(--element-text);
+  border: 1px solid var(--element-primary);
+}
+
+.app .base-portrait-variants button[aria-pressed="true"] {
+  background: var(--element-text);
+  color: white;
+}
+
 .illustration-fallback {
   display: flex;
   flex-direction: column;

@@ -31,12 +31,22 @@
 .app .character-card .character-number { top: 10px; left: 48px; }
 .app .dungeon-card {
   min-width: 0;
-  height: 246px;
+  height: 330px;
   box-sizing: border-box;
   padding: 14px;
   border-radius: 8px;
   display: flex;
   flex-direction: column;
+}
+.app .dungeon-card .dungeon-artwork {
+  display: block;
+  flex: 0 0 auto;
+  width: 100%;
+  height: 76px;
+  margin-bottom: 8px;
+  border-radius: 5px;
+  object-fit: cover;
+  background: var(--element-background);
 }
 .app .dungeon-card .dungeon-header { flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
 .app .dungeon-card h3 { font-size: 16px; margin: 0; overflow-wrap: anywhere; }
@@ -76,11 +86,12 @@
   .app .character-card { grid-template-columns: minmax(0, 1fr); padding: 40px 8px 8px; }
   .app .character-card .character-avatar { width: 44px; height: 44px; justify-self: center; }
   .app .character-card .character-name { font-size: 14px; }
-  .app .dungeon-card { padding: 10px; height: 427px; }
+  .app .dungeon-card { padding: 10px; height: 493px; }
+  .app .dungeon-card .dungeon-artwork { height: 58px; }
   .app .dungeon-card h3 { font-size: 14px; }
   .app .dungeon-card .dungeon-progress { font-size: 11px; padding: 6px 0; }
   .app .battle-units { grid-template-columns: minmax(0, 1fr); gap: 12px; }
 }
 @media (max-width: 340px) {
-  .app .dungeon-card { height: 461px; }
+  .app .dungeon-card { height: 527px; }
 }

@@ -30,8 +30,6 @@ const MainMenu: React.FC = () => {
   return (
     <div className="main-menu">
       <div className="menu-container">
-        <h1>灾异纪元</h1>
-
         <div className="player-info">
           <p>欢迎，{player?.username || '玩家'}</p>
           <p>等级：{player?.level || 1} | 金币：{player?.gold || 0}</p>

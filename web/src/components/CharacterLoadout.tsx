@@ -1,12 +1,15 @@
 import { EQUIPMENT_SLOTS, equipmentPieces } from '../services/characterEquipment'
 import { Shield, Swords } from 'lucide-react'
+import { getCharacterPortraits } from '../services/cultivationArtwork'
 
 export default function CharacterLoadout({ character }: { character: any }) {
   const pieces = equipmentPieces(character.equipment)
-  const portrait = character.equipment?.illustrations?.selected_path || character.portrait
+  const illustrations = character.equipment?.illustrations
+  const selected = typeof illustrations === 'string' ? illustrations : illustrations?.selected_path
+  const portrait = selected || character.portrait || getCharacterPortraits(character)[0]
   return <div className="character-loadout">
     <div className="loadout-portrait" aria-label={`${character.name}头像`}>
-      {portrait ? <img src={portrait} alt={character.name} /> : <span>{character.name.slice(0, 1)}</span>}
+      {portrait ? <img src={portrait} alt={character.name} loading="lazy" decoding="async" /> : <span>{character.name.slice(0, 1)}</span>}
     </div>
     <div className={`loadout-exclusive ${character.equipment?.weapon ? 'equipped' : ''}`}
       title={character.equipment?.weapon?.name || '未装备专属道具'} aria-label="专属道具">
