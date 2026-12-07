@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { EntityManager, In, Repository } from 'typeorm';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { BattleSettlementService } from '../battle-settlement/battle-settlement.service';
 import { DungeonsService } from '../dungeons/dungeons.service';
 import { RoomEventsService } from './room-events.service';
@@ -98,6 +98,7 @@ export class MultiplayerRoomsService implements OnModuleInit, OnModuleDestroy {
         return this.serializeRoom(locked, manager);
       }
       await this.assertNoActiveBattle(manager, playerId);
+      await this.dungeons.assertRaidMember(manager, dungeon, playerId);
       const capacity = dungeon.dungeonType === 'SQUAD' ? 5 : 4;
       const room = await manager.save(manager.create(MultiplayerRoomEntity, {
         dungeonId,
@@ -175,6 +176,8 @@ export class MultiplayerRoomsService implements OnModuleInit, OnModuleDestroy {
       const allOther = await manager.find(MultiplayerRoomMemberEntity, { where: { roomId } });
       const duplicates = allOther.filter((row) => row.playerId !== playerId).flatMap((row) => row.characterIds || []).filter((id) => characterIds.includes(id));
       if (duplicates.length > 0) throw new BadRequestException('a character cannot be selected by two room members');
+      if (isReady && this.dungeons.get(room.dungeonId).dungeonType === 'TEAM' && characterIds.length !== 5)
+        throw new BadRequestException('选择5名角色后才能准备');
       const changed = JSON.stringify(member.characterIds) !== JSON.stringify(characterIds) ||
         member.isReady !== Boolean(isReady && characterIds.length > 0) || member.connectionStatus !== 'online';
       member.characterIds = characterIds;
@@ -204,6 +207,8 @@ export class MultiplayerRoomsService implements OnModuleInit, OnModuleDestroy {
       if (members.some((member) => !member.isReady || member.characterIds.length === 0)) throw new BadRequestException('all room members must be ready with characters');
       const characterIds = members.flatMap((member) => member.characterIds);
       const dungeon = this.dungeons.get(locked.dungeonId);
+      if (dungeon.dungeonType === 'TEAM' && (members.length !== 4 || members.some(member => member.characterIds.length !== 5)))
+        throw new BadRequestException('20人本需要4名玩家，每人5名角色');
       const expected = { SINGLE: 1, SQUAD: 5, TEAM: 20, SERVER_BOSS: 20 }[dungeon.dungeonType];
       if (characterIds.length !== expected || new Set(characterIds).size !== characterIds.length) {
         throw new BadRequestException(`room requires exactly ${expected} unique characters`);
@@ -234,14 +239,15 @@ export class MultiplayerRoomsService implements OnModuleInit, OnModuleDestroy {
         order: { playerId: 'ASC' }, lock: { mode: 'pessimistic_write' },
       });
       if (tickets.length !== members.length) throw new ConflictException('battle tickets are incomplete');
-      const clock = tickets[0].response?.playback as { speed: number; agreedPlayerIds: string[] } | undefined;
+      const clock = tickets[0].response?.playback as { speed: number; agreedPlayerIds: string[]; countdownEndsAt?: string } | undefined;
       if (!clock) throw new ConflictException('start a new room battle to change speed');
       const agreedPlayerIds = [...new Set([...clock.agreedPlayerIds, playerId])];
       const now = Date.now();
+      if (clock.countdownEndsAt && now < Date.parse(clock.countdownEndsAt)) throw new ConflictException('倒计时结束后可同意四倍速');
       const playback = {
         elapsed: playbackTime(tickets[0].response!, now), updatedAt: new Date(now).toISOString(),
         speed: agreedPlayerIds.length === members.length ? 4 : clock.speed,
-        agreedPlayerIds, totalPlayers: members.length,
+        agreedPlayerIds, totalPlayers: members.length, countdownEndsAt: clock.countdownEndsAt,
       };
       for (const ticket of tickets) {
         ticket.response = { ...ticket.response, playback };
@@ -278,6 +284,62 @@ export class MultiplayerRoomsService implements OnModuleInit, OnModuleDestroy {
         await this.record(manager, room, 'battle.finished');
       }
       return result;
+    });
+  }
+
+  async reopenRaid(playerId: string, roomId: string) {
+    return this.members.manager.transaction(async manager => {
+      const room = await manager.findOne(MultiplayerRoomEntity, { where: { id: roomId }, lock: { mode: 'pessimistic_write' } });
+      if (!room || this.dungeons.get(room.dungeonId).dungeonType !== 'TEAM') throw new NotFoundException('raid room not found');
+      if (!await manager.findOne(MultiplayerRoomMemberEntity, { where: { roomId, playerId } })) throw new ForbiddenException('room membership required');
+      if (room.status === 'waiting') return this.serializeRoom(room, manager);
+      if (room.status !== 'finished') throw new ConflictException('等待所有成员完成结算');
+      const members = await manager.find(MultiplayerRoomMemberEntity, { where: { roomId } });
+      for (const member of members) {
+        const other = await this.activeRoom(member.playerId, manager);
+        if (other && other.id !== roomId) throw new ConflictException('有成员已加入其他房间');
+        await this.assertNoActiveBattle(manager, member.playerId);
+        member.isReady = false;
+      }
+      await manager.save(members);
+      room.status = 'waiting';
+      room.battleSeed = null;
+      room.battleRecordId = null;
+      room.characterIds = [];
+      return this.record(manager, room, 'room.reopened');
+    });
+  }
+
+  async likeRaidMember(playerId: string, roomId: string, target: string) {
+    return this.members.manager.transaction(async manager => {
+      const room = await manager.findOne(MultiplayerRoomEntity, { where: { id: roomId }, lock: { mode: 'pessimistic_write' } });
+      if (!room?.battleSeed || this.dungeons.get(room.dungeonId).dungeonType !== 'TEAM') throw new NotFoundException('raid battle not found');
+      const members = await manager.find(MultiplayerRoomMemberEntity, { where: { roomId } });
+      if (target === playerId || ![playerId, target].every(id => members.some(member => member.playerId === id)))
+        throw new ForbiddenException('only another raid member can receive a like');
+      const settled = await manager.findOne(OperationRequestEntity, {
+        where: { playerId, operation: 'battle-settlement', idempotencyKey: room.battleSeed },
+      });
+      if (!settled?.response) throw new ConflictException('完成结算后可为队友点赞');
+      const key = `${room.battleSeed}:${target}`;
+      const where = { playerId, operation: 'raid-like', idempotencyKey: key };
+      if (!await manager.findOne(OperationRequestEntity, { where })) {
+        await manager.save(manager.create(OperationRequestEntity, { ...where, requestHash: createHash('sha256').update(key).digest('hex'),
+          response: { roomId, target, battleSeed: room.battleSeed } }));
+      }
+      return { liked: true, count: await manager.count(OperationRequestEntity, { where: { operation: 'raid-like', idempotencyKey: key } }) };
+    });
+  }
+
+  async kickRaidMember(playerId: string, roomId: string, target: string) {
+    return this.members.manager.transaction(async manager => {
+      const room = await manager.findOne(MultiplayerRoomEntity, { where: { id: roomId }, lock: { mode: 'pessimistic_write' } });
+      if (!room || this.dungeons.get(room.dungeonId).dungeonType !== 'TEAM') throw new NotFoundException('raid room not found');
+      if (room.leaderPlayerId !== playerId || target === playerId) throw new ForbiddenException('only the room leader can remove another member');
+      if (room.status !== 'waiting') throw new ConflictException('房间不在准备阶段');
+      const member = await manager.findOne(MultiplayerRoomMemberEntity, { where: { roomId, playerId: target } });
+      if (member) await manager.remove(member);
+      return this.record(manager, room, 'member.kicked');
     });
   }
 
@@ -412,6 +474,10 @@ export class MultiplayerRoomsService implements OnModuleInit, OnModuleDestroy {
     }
     const owned = await manager.find(PlayerCharacterEntity, { where: { playerId, id: In(characterIds) }, lock: { mode: 'pessimistic_write' } });
     if (owned.length !== characterIds.length) throw new BadRequestException('all selected characters must belong to the room member');
+    const dungeon = this.dungeons.get(room.dungeonId);
+    if (dungeon.dungeonType === 'TEAM') {
+      await this.dungeons.assertRaidMember(manager, dungeon, playerId, owned.length === 5 ? owned : undefined);
+    }
   }
 
   private async serializeRoom(room: MultiplayerRoomEntity, manager: EntityManager = this.rooms.manager): Promise<Record<string, unknown>> {

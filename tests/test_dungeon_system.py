@@ -143,7 +143,7 @@ def test_dungeon_unlock():
             {"level": 100, "attribute": "火", "profession": "治疗"},
             {"level": 100, "attribute": "火", "profession": "辅助"},
         ],
-        "completed_dungeons": ["fire_type_squad_001"]
+        "solo_completed_dungeons": ["fire_type_squad_001"]
     }
     can_enter = dungeon.check_unlock_condition(player_data)
     assert can_enter, "20人本应该可以进入（有5个不同职业的满级角色，且通关过5人本）"
@@ -201,7 +201,7 @@ def test_dungeon_reward():
     
     print(f"\n20人本奖励: {reward.rewards}")
     assert reward.reward_type == "exclusive_material", "20人本应该奖励角色专属道具材料"
-    assert reward.rewards["material_count"] == 3
+    assert reward.rewards["material_count"] == 1
     print("[OK] 20人本奖励测试通过")
 
 

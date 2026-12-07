@@ -107,7 +107,7 @@ class DungeonDatabase:
                 name=f"{attr_name}系专属材料本",
                 attribute_type=attr,
                 dungeon_type=DungeonType.TEAM,
-                description="产出角色专属道具材料，5份制作1件角色专属道具。",
+                description="四人各派五名角色，无小怪波次。0:00、1:00、2:00各随机登场一组Boss。击败全部三组立即通关，存活至3:00即通过。每击败一组，每人获得1份专属材料。",
                 duration=team_config(DungeonType.TEAM)['duration'],
                 reward_config={
                     "type": "exclusive_material",
@@ -138,7 +138,7 @@ class DungeonDatabase:
         reward_config: Dict,
         monster_config: Optional[Dict] = None,
     ):
-        for difficulty in DungeonDifficulty:
+        for difficulty in (DungeonDifficulty.NORMAL,) if dungeon_type == DungeonType.TEAM else DungeonDifficulty:
             config = DIFFICULTY_CONFIG[difficulty]
             dungeon_id = (
                 base_dungeon_id

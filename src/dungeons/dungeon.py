@@ -140,30 +140,18 @@ class Dungeon:
                 return any(c.get("level", 0) >= 100 for c in characters)
         
         elif self.dungeon_type == DungeonType.TEAM:
-            # 20人本：对应属性拥有至少五个不同职业的满级角色（单人通关过对应属性的5人本）
-            if player_data.get("is_solo", False):
-                # 单人：需要对应属性5个不同职业的满级角色，且通关过对应属性的5人本
-                characters = player_data.get("characters", [])
-                attribute_chars = [c for c in characters 
-                                 if (c.get("attribute") or c.get("attribute_type")) == self.attribute_type.value 
-                                 and c.get("level", 0) >= 100]
-                
-                # 检查是否有5个不同职业
-                professions = set(c.get("profession") or c.get("profession_type") for c in attribute_chars)
-                if len(professions) < 5:
-                    return False
-                
-                # 检查是否通关过对应属性的5人本
-                completed_dungeons = player_data.get("completed_dungeons", [])
-                attr_id = ATTRIBUTE_ID_MAP.get(self.attribute_type, self.attribute_type.name.lower())
-                squad_dungeon_id = f"{attr_id}_type_squad_001"
-                return squad_dungeon_id in completed_dungeons
-            else:
-                # 多人：至少有对应属性的满级角色
-                characters = player_data.get("characters", [])
-                return any((c.get("attribute") or c.get("attribute_type")) == self.attribute_type.value 
-                          and c.get("level", 0) >= 100 
-                          for c in characters)
+            professions = {
+                c.get("profession") or c.get("profession_type")
+                for c in player_data.get("characters", [])
+                if (c.get("attribute") or c.get("attribute_type")) in (self.attribute_type.value, self.attribute_type.name)
+                and c.get("level", 0) >= 100
+            }
+            attr_id = ATTRIBUTE_ID_MAP.get(self.attribute_type, self.attribute_type.name.lower())
+            squad = f"{attr_id}_type_squad_001"
+            return len(professions - {None, ""}) >= 5 and any(
+                entry in {squad, f"{squad}_hard", f"{squad}_nightmare"}
+                for entry in player_data.get("solo_completed_dungeons", [])
+            )
         
         elif self.dungeon_type == DungeonType.SERVER_BOSS:
             # 世界boss本：拥有至少20个满级角色

@@ -97,4 +97,19 @@ export class MultiplayerRoomsController {
     const session = this.auth.verifyAuthorization(authorization);
     return this.rooms.leave(session.playerId, roomId);
   }
+
+  @Post(':roomId/reopen')
+  reopen(@Headers('authorization') authorization: string | undefined, @Param('roomId') roomId: string) {
+    return this.rooms.reopenRaid(this.auth.verifyAuthorization(authorization).playerId, roomId);
+  }
+
+  @Post(':roomId/kick/:memberId')
+  kick(@Headers('authorization') authorization: string | undefined, @Param('roomId') roomId: string, @Param('memberId') memberId: string) {
+    return this.rooms.kickRaidMember(this.auth.verifyAuthorization(authorization).playerId, roomId, memberId);
+  }
+
+  @Post(':roomId/like/:memberId')
+  like(@Headers('authorization') authorization: string | undefined, @Param('roomId') roomId: string, @Param('memberId') memberId: string) {
+    return this.rooms.likeRaidMember(this.auth.verifyAuthorization(authorization).playerId, roomId, memberId);
+  }
 }

@@ -935,7 +935,9 @@ const FormalOnlineMultiplayerPage: React.FC = () => {
     : room?.character_ids || []
   const totalSelectedCount = teamCharacterIds.length
   const allCharactersById = useMemo(() => new Map(characters.map((character) => [character.character_id, character])), [characters])
+  const isRaid = activeDungeon?.dungeon_type === 'TEAM'
   const battleReady = Boolean(room && room.status === 'waiting' && room.members.length >= 2 &&
+    (!isRaid || (room.members.length === 4 && room.members.every(member => member.character_ids.length === 5))) &&
     room.members.every((member) => member.is_ready && member.connection_status === 'online' && member.character_ids.length > 0) &&
     totalSelectedCount === requiredCount && new Set(teamCharacterIds).size === totalSelectedCount)
   const navigationRoomRef = useRef<string | null>(null)
@@ -975,14 +977,15 @@ const FormalOnlineMultiplayerPage: React.FC = () => {
     setLoading(true)
     try {
       const profile = await loadOnlineProfile(player)
-      const [dungeonResponse, friendsResponse, invitationResponse, currentResponse] = await Promise.all([
+      const [dungeonResponse, friendsResponse, invitationResponse, currentResponse, progressResponse] = await Promise.all([
         onlineApi.get('/dungeons'),
         onlineApi.get(`/friends-assist/${profile.session.player.id}`),
         onlineApi.get('/multiplayer-rooms/invitations?status=pending'),
         onlineApi.get('/multiplayer-rooms/current'),
+        onlineApi.get(`/battle-settlement/${profile.session.player.id}/progress`),
       ])
       const mappedDungeons = (dungeonResponse.data?.dungeons || [])
-        .map((dungeon: unknown) => mapOnlineDungeon(dungeon, [], profile.characters))
+        .map((dungeon: unknown) => mapOnlineDungeon(dungeon, progressResponse.data || [], profile.characters))
         .filter((dungeon: OnlineLegacyDungeon) => dungeon.dungeon_type !== 'SINGLE')
       if (!isCurrentSession() || requestRevision !== loadRevision.current) return
       setDungeons(mappedDungeons)
@@ -1154,6 +1157,7 @@ const FormalOnlineMultiplayerPage: React.FC = () => {
         online_mode: true,
         is_multiplayer: true,
         multiplayer_room_id: nextRoom.room_id,
+        room_members: nextRoom.members.map(member => ({ id: member.player_id, name: member.username })),
         player_id: profile.session.player.id,
         dungeon_id: nextRoom.dungeon_id,
         dungeon: multiplayerDungeons.find((item) => item.dungeon_id === nextRoom.dungeon_id),
@@ -1199,6 +1203,8 @@ const FormalOnlineMultiplayerPage: React.FC = () => {
       key={character.character_id}
       className={`element-themed ${selectedIds.includes(character.character_id) ? 'selected' : ''}`}
       style={elementThemeStyle(character.attribute_type)}
+      disabled={isRaid && (character.level < 100 || character.attribute_type !== activeDungeon?.attribute_type ||
+        (!selectedIds.includes(character.character_id) && selectedIds.some(id => allCharactersById.get(id)?.profession_type === character.profession_type)))}
       onClick={() => toggleCharacter(character.character_id)}
     >
       <strong>{character.name}</strong>
@@ -1206,6 +1212,16 @@ const FormalOnlineMultiplayerPage: React.FC = () => {
       <small>我的角色</small>
     </button>
   )
+
+  const editRaidCharacter = async (characterId: string, tab: 'skills' | 'equipment') => {
+    if (!room || room.status !== 'waiting') return
+    try {
+      const response = await onlineApi.post(`/multiplayer-rooms/${room.room_id}/member`, { characterIds: selectedIds, isReady: false })
+      if (!isCurrentSession() || roomRef.current?.room_id !== room.room_id || response.data.status !== 'waiting') return
+      const query = new URLSearchParams({ from: 'raid', character: characterId, tab })
+      navigate(`/characters?${query}`)
+    } catch (error) { setMessage(getOnlineModeError(error, '更新备战阵容失败')) }
+  }
 
   return (
     <div className="multiplayer-page">
@@ -1244,7 +1260,7 @@ const FormalOnlineMultiplayerPage: React.FC = () => {
               {activeDungeon && (
                 <div className="dungeon-summary">
                   <strong>{activeDungeon.name}</strong>
-                  <span>{activeDungeon.recommendation.summary}</span>
+                  <span>{isRaid && activeDungeon.difficulty_unlock ? activeDungeon.difficulty_unlock : activeDungeon.recommendation.summary}</span>
                   <span>{room ? `房间成员 ${room.members.length}/${room.capacity}，角色 ${totalSelectedCount}/${requiredCount}` : `需要 ${requiredCount} 名角色，先创建房间再邀请好友。`}</span>
                 </div>
               )}
@@ -1254,11 +1270,11 @@ const FormalOnlineMultiplayerPage: React.FC = () => {
                 <p>{room ? '每个玩家只提交自己的角色；服务器开战票据会对所有房间成员同步。' : '创建房间后可邀请已接受好友。'}</p>
               </div>
               <div className="setup-actions">
-                {!room && <button onClick={() => void createRoom()} disabled={!selectedDungeon || starting}>
+                {!room && <button onClick={() => void createRoom()} disabled={!selectedDungeon || starting || (isRaid && !selectedDungeon.is_unlocked)}>
                   {starting ? '正在创建...' : '创建房间'}
                 </button>}
                 {room && (
-                  <button onClick={() => void saveMember(!currentMember?.is_ready)} disabled={starting || room.status !== 'waiting'}>
+                  <button onClick={() => void saveMember(!currentMember?.is_ready)} disabled={starting || room.status !== 'waiting' || (isRaid && !currentMember?.is_ready && selectedIds.length !== 5)}>
                     {currentMember?.is_ready ? '取消准备' : '准备'}
                   </button>
                 )}
@@ -1292,6 +1308,13 @@ const FormalOnlineMultiplayerPage: React.FC = () => {
                         ? `已断线，${member.reconnect_remaining_seconds ?? 0}s 后移出`
                         : member.is_ready ? '已准备，在线' : '未准备，在线'}
                     </em>
+                    {isRaid && isLeader && room.status === 'waiting' && member.player_id !== player?.player_id &&
+                      <button onClick={async () => {
+                        try {
+                          const response = await onlineApi.post(`/multiplayer-rooms/${room.room_id}/kick/${member.player_id}`)
+                          setRoom(response.data as FormalRoom)
+                        } catch (error) { setMessage(getOnlineModeError(error, '移出成员失败')) }
+                      }}>移出</button>}
                   </div>
                 ))}
               </div>}
@@ -1309,6 +1332,17 @@ const FormalOnlineMultiplayerPage: React.FC = () => {
               <div className="character-room-grid">
                 {characters.map((character) => renderCharacterButton(character))}
               </div>
+              {isRaid && room?.status === 'waiting' && selectedIds.length > 0 && (
+                <div className="member-list">
+                  {selectedIds.map(id => allCharactersById.get(id)).filter(Boolean).map(character => character && (
+                    <div key={character.character_id} className="member-row">
+                      <strong>{character.name}</strong>
+                      <button onClick={() => void editRaidCharacter(character.character_id, 'skills')}>技能</button>
+                      <button onClick={() => void editRaidCharacter(character.character_id, 'equipment')}>装备</button>
+                    </div>
+                  ))}
+                </div>
+              )}
               {!room && <div className="empty-room">正式房间中好友提交自己的角色，不再把好友角色伪装成本账号助战。</div>}
             </section>
           </div>

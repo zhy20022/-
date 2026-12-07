@@ -298,7 +298,8 @@ const DungeonPage: React.FC = () => {
 
   const enterDungeon = (dungeon: Dungeon) => {
     setSelectedCharacters([])
-    if (isFormalOnlineMode() || normalizeDungeonType(dungeon.dungeon_type) === 'SINGLE') {
+    if (normalizeDungeonType(dungeon.dungeon_type) !== 'TEAM' &&
+        (isFormalOnlineMode() || normalizeDungeonType(dungeon.dungeon_type) === 'SINGLE')) {
       // 单人副本，直接选择角色
       setSelectedDungeon(dungeon)
       setShowCharacterSelect(true)

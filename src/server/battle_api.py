@@ -121,7 +121,7 @@ def _get_or_create_progress(db_session, player_id: str, dungeon_id: str) -> Dung
 
 
 def _get_sweep_unlock_count(dungeon) -> int:
-    return 5 if dungeon.dungeon_type == DungeonType.SQUAD else 10
+    return 0 if dungeon.dungeon_type == DungeonType.TEAM else 5 if dungeon.dungeon_type == DungeonType.SQUAD else 10
 
 
 def _get_attribute_value(value: Any) -> str:
@@ -263,19 +263,17 @@ def _build_player_data(player_id: str, characters: List[CharacterModel], is_solo
     db = get_database()
     db_session = db.get_session()
     try:
-        completed = [
-            row.dungeon_id
-            for row in db_session.query(DungeonProgressModel).filter(
+        records = db_session.query(DungeonProgressModel).filter(
                 DungeonProgressModel.player_id == player_id,
                 DungeonProgressModel.is_completed == True,  # noqa: E712
             ).all()
-        ]
     finally:
         db_session.close()
     return {
         "is_solo": is_solo,
         "characters": [row.to_dict() for row in characters],
-        "completed_dungeons": completed,
+        "completed_dungeons": [row.dungeon_id for row in records],
+        "solo_completed_dungeons": [row.dungeon_id for row in records if (row.best_record or {}).get("solo_clears", 0) > 0],
     }
 
 
@@ -288,6 +286,8 @@ def create_single_battle_for_player(
     dungeon = get_dungeon_by_id(dungeon_id)
     if not dungeon:
         return {"success": False, "message": "dungeon not found"}, 404
+    if dungeon.dungeon_type == DungeonType.TEAM:
+        return {"success": False, "message": "20人本只能通过四人房间开战"}, 400
 
     characters = _load_player_characters(player_id, character_ids)
     if len(characters) != len(character_ids):
@@ -432,9 +432,9 @@ def _build_result_progress_summary(progress: Optional[Dict[str, Any]], dungeon) 
         "total_attempts": int((progress or {}).get("total_attempts", 0) or 0),
         "successful_attempts": int((progress or {}).get("successful_attempts", 0) or 0),
         "failed_attempts": int((progress or {}).get("failed_attempts", 0) or 0),
-        "sweep_unlocked": bool((progress or {}).get("sweep_unlocked", False)),
+        "sweep_unlocked": bool(sweep_unlock_count and (progress or {}).get("sweep_unlocked", False)),
         "sweep_unlock_count": sweep_unlock_count,
-        "sweep_text": "unlocked" if bool((progress or {}).get("sweep_unlocked", False)) else f"no deaths {int(((progress or {}).get('best_record') or {}).get('flawless_count', 0))}/{sweep_unlock_count}",
+        "sweep_text": "不可扫荡" if not sweep_unlock_count else "unlocked" if bool((progress or {}).get("sweep_unlocked", False)) else f"no deaths {int(((progress or {}).get('best_record') or {}).get('flawless_count', 0))}/{sweep_unlock_count}",
     }
 
 
@@ -574,7 +574,7 @@ def _persist_player_battle_rewards(
         progress.best_record = {**best_record, "flawless_count": flawless_count, "solo_clears": solo_clears}
         dungeon_type = battle_flow.dungeon.dungeon_type
         count = progress.successful_attempts if dungeon_type == DungeonType.SINGLE else solo_clears if dungeon_type == DungeonType.SQUAD else flawless_count
-        progress.sweep_unlocked = count >= _get_sweep_unlock_count(battle_flow.dungeon)
+        progress.sweep_unlocked = dungeon_type != DungeonType.TEAM and count >= _get_sweep_unlock_count(battle_flow.dungeon)
     else:
         progress.failed_attempts += 1
 
@@ -674,6 +674,7 @@ def _finalize_battle_result(
     battle_flow: DungeonBattleFlow,
 ) -> Dict[str, Any]:
     was_successful = bool(getattr(battle_flow, "is_successful", False))
+    passed = battle_flow.dungeon.dungeon_type == DungeonType.TEAM and battle_flow.passed
     battle_flow.finish_reward()
     rewards_dict = battle_flow.rewards.to_dict() if battle_flow.rewards else {}
     player_id = battle_info["player_id"]
@@ -717,7 +718,8 @@ def _finalize_battle_result(
                 "player_id": player_id,
                 "dungeon_id": dungeon_id,
                 "state": _normalize_state(battle_flow.state),
-                "outcome": {"success": was_successful, "code": "success" if was_successful else "failed", "label": "success" if was_successful else "failed"},
+                "outcome": {"success": was_successful, "code": "success" if was_successful else "passed" if passed else "failed",
+                            "label": "通关" if was_successful else "通过（未全灭Boss）" if passed else "失败"},
                 "duration": battle_flow.duration,
                 "rewards": rewards_dict,
                 "characters": primary.get("characters", {}),
@@ -929,6 +931,8 @@ def set_battle_speed(battle_id: str):
 
     speed = _coerce_battle_speed((request.get_json() or {}).get("battle_speed", 1))
     flow: DungeonBattleFlow = battle_info["flow"]
+    if flow.dungeon.dungeon_type == DungeonType.TEAM and (speed == BattleSpeed.X2 or flow.state != DungeonBattleState.IN_BATTLE):
+        return jsonify({"success": False, "message": "20人本开战后可投票开启4倍速"}), 400
     battle_info["requested_speed"] = int(speed.value)
     message = "battle speed updated"
     if speed == BattleSpeed.X4 and flow.is_multiplayer:
@@ -1042,7 +1046,7 @@ def start_multiplayer_battle(room_id: str):
             }
 
     total_characters = sum(len(row["character_ids"]) for row in participants)
-    if dungeon.dungeon_type == DungeonType.TEAM and (len(room.members) < room.capacity or total_characters < 20):
+    if dungeon.dungeon_type == DungeonType.TEAM and (len(room.members) != 4 or any(len(row["character_ids"]) != 5 for row in participants)):
         return jsonify({"success": False, "message": "team dungeon requires 4 players and 20 characters"}), 400
     if dungeon.dungeon_type == DungeonType.SERVER_BOSS and total_characters < 20:
         return jsonify({"success": False, "message": "server boss requires 20 characters"}), 400
@@ -1079,7 +1083,7 @@ def start_multiplayer_battle(room_id: str):
     }
 
     run_speed = _coerce_battle_speed((request.get_json() or {}).get("battle_speed", 1))
-    _start_battle_thread(battle_id, active_battles[battle_id], flow, run_speed)
+    _start_battle_thread(battle_id, active_battles[battle_id], flow, BattleSpeed.X1 if dungeon.dungeon_type == DungeonType.TEAM else run_speed)
     broadcast_multiplayer_battle_started(room_payload, battle_id)
     return jsonify({
         "success": True,

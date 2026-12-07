@@ -1,6 +1,7 @@
 import { getProfessionLabel } from '../services/professionLabels'
 import React, { useEffect, useState, useMemo, useRef } from 'react'
 import { useNavigate, useLocation } from 'react-router-dom'
+import { ArrowLeft } from 'lucide-react'
 import axios from 'axios'
 import { completeNewPlayerGuideStep } from '../services/newPlayerGuide'
 import { useAuthStore } from '../stores/authStore'
@@ -179,7 +180,10 @@ const CharacterPage: React.FC = () => {
   const lockPending = useRef(new Set<string>())
   const loadSequence = useRef(0)
   const [lockingIds, setLockingIds] = useState<string[]>([])
-  const [detailTab, setDetailTab] = useState<'info' | 'illustration'>('info')
+  const [detailTab, setDetailTab] = useState<'info' | 'skills' | 'equipment' | 'illustration'>('info')
+  const raidEditor = new URLSearchParams(location.search)
+  const returnToRaid = raidEditor.get('from') === 'raid'
+  const openedRaidEditor = useRef('')
   const [battleSoulData, setBattleSoulData] = useState<Record<string, BattleSoulInfo>>({})
   
   // 筛选和排序状态
@@ -195,16 +199,23 @@ const CharacterPage: React.FC = () => {
   }, [])
 
   useEffect(() => {
-    const intent = location.state as { characterId?: string; tab?: string } | null
+    const query = new URLSearchParams(location.search)
+    const raidCharacterId = query.get('from') === 'raid' ? query.get('character') : null
+    const intent = raidCharacterId
+      ? { characterId: raidCharacterId, tab: query.get('tab') }
+      : location.state as { characterId?: string; tab?: string } | null
     if (!intent?.characterId || loading) return
+    if (raidCharacterId && openedRaidEditor.current === location.search) return
     const owned = characters.find((item) => item.character_id === intent.characterId)
     if (owned) {
-      setDetailTab(intent.tab === 'illustration' && !isFormalOnlineMode() && !isStaticDemoMode() ? 'illustration' : 'info')
+      setDetailTab(intent.tab === 'skills' || intent.tab === 'equipment' ? intent.tab
+        : intent.tab === 'illustration' && !isFormalOnlineMode() && !isStaticDemoMode() ? 'illustration' : 'info')
+      if (raidCharacterId) openedRaidEditor.current = location.search
       setSelectedCharacter(owned)
       setShowDetail(true)
     }
-    navigate(`${location.pathname}${location.search}`, { replace: true, state: null })
-  }, [characters, loading, location.state])
+    if (!raidCharacterId) navigate(`${location.pathname}${location.search}`, { replace: true, state: null })
+  }, [characters, loading, location.state, location.search])
 
   const loadBattleSoulData = async () => {
     if (isFormalOnlineMode()) return
@@ -384,7 +395,13 @@ const CharacterPage: React.FC = () => {
       <div className="page-container">
         <div className="page-header">
           <div className="header-top">
-            <button onClick={() => navigate('/')} className="back-btn">返回主界面</button>
+            {returnToRaid ? (
+              <button type="button" className="raid-room-return" onClick={() => navigate('/dungeons/multiplayer')}>
+                <ArrowLeft size={16} aria-hidden="true" /> 返回组队房间
+              </button>
+            ) : (
+              <button onClick={() => navigate('/')} className="back-btn">返回主界面</button>
+            )}
             <h1>角色管理</h1>
           </div>
         </div>
@@ -575,7 +592,7 @@ const CharacterPage: React.FC = () => {
 }
 
 interface CharacterDetailModalProps {
-  initialTab?: 'info' | 'illustration'
+  initialTab?: 'info' | 'skills' | 'equipment' | 'illustration'
   character: Character
   onClose: () => void
   onLockToggle: (characterId: string, isLocked: boolean) => void

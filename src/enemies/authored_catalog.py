@@ -5,6 +5,7 @@ are independent: support skills never implicitly deal a basic attack.
 """
 
 from copy import deepcopy
+from .raid_catalog import TEAM
 
 
 def effect(kind, target="single", value=0, **extra):
@@ -86,7 +87,7 @@ SQUAD = {
              phased("九首蛇婴", [skill("暗蚀毒雾", stat("magic_defense", -.2, "all"))], [skill("九首乱射", damage("all", .35, hits=3)), skill("蛇蜕之术", shield(), heal(.04))])],
 }
 
-TEAM = {
+LEGACY_TEAM = {
     "WATER": [phased("九首洪蛇", [skill("九浊水炮", damage("random", 1.3), effect("random_attack_down", "single", -.2, casts=2))], [skill("冰火双涡", damage("all", .65))], [skill("灭世浊流", damage("all", .85), stat("magic_defense", .3))]),
               group("玄冥双蛟", [monster("寒渊", [skill("霜寒锁链", damage(value=.3, hits=3), stat("defense", -.05, "single", stacks=3, cap=9))]), monster("沧澜", [skill("水幕天华", shield(.08, "allies"), stat("defense", .2, "allies"), stat("magic_attack", -.2, "all"))])], "shared", fusion=True),
               group("三渊洪鳌", [monster("令符洪鳌", [skill("共负令符", stat("defense magic_defense", .2, "allies"))]), monster("旋涡洪鳌", [skill("玄水旋涡", dot(value=.25), stat("magic_defense", -.15, "all"))]), monster("镇封洪鳌", [skill("水德镇封", stat("attack magic_attack", -.25, "single"))])], "shared")],
@@ -136,5 +137,5 @@ def encounters(dungeon_type, dungeon_attribute):
     result = deepcopy(entries)
     for entry in result:
         entry["element"] = element
-        entry["interval"] = {"SINGLE": 6, "SQUAD": 4, "TEAM": 5, "SERVER_BOSS": 4}[dungeon_type]
+        entry["interval"] = {"SINGLE": 6, "SQUAD": 4, "TEAM": 1, "SERVER_BOSS": 4}[dungeon_type]
     return result

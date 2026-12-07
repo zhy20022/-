@@ -19,7 +19,7 @@ export interface OnlineDungeon {
   attributeType: string;
   difficulty: 'normal' | 'hard' | 'nightmare';
   duration: number;
-  timeline?: { bossSpawnTime: number; trashWaveCount: number; trashInterval: number; bossEncounters: number };
+  timeline?: { bossSpawnTime: number; bossSpawnTimes?: number[]; trashWaveCount: number; trashInterval: number; bossEncounters: number };
   sweepUnlockCount: number;
   rewardConfig: {
     type: 'experience' | 'boss';
@@ -95,6 +95,21 @@ export class DungeonsService {
     return dungeon;
   }
 
+  async assertRaidMember(manager: EntityManager, dungeon: OnlineDungeon, playerId: string, characters?: PlayerCharacterEntity[]) {
+    if (dungeon.dungeonType !== 'TEAM') return;
+    const eligible = (characters || await manager.find(PlayerCharacterEntity, { where: { playerId } }))
+      .filter(character => character.level >= 100 && this.normalizeAttribute(character.attributeType) === dungeon.attributeType);
+    if ((characters && eligible.length !== 5) || new Set(eligible.map(character => character.professionType).filter(Boolean)).size < 5) {
+      throw new BadRequestException('20人本每人须派出5名同属性、100级且职业不同的角色');
+    }
+    const squadPrefix = dungeon.dungeonId.replace(/_type_team_001.*$/, '_type_squad_001');
+    const progress = await manager.find(DungeonProgressEntity, { where: { playerId } });
+    if (!progress.some(row => [squadPrefix, `${squadPrefix}_hard`, `${squadPrefix}_nightmare`].includes(row.dungeonId)
+      && Number(row.bestRecord?.soloClears || 0) > 0)) {
+      throw new BadRequestException('须先单人通关对应属性的5人本');
+    }
+  }
+
   calculateExperienceRewards(
     dungeon: OnlineDungeon,
     duration: number,
@@ -127,6 +142,7 @@ export class DungeonsService {
   }
 
   async start(playerId: string, dungeonId: string, characterIds: string[], idempotencyKey?: string) {
+    if (this.get(dungeonId).dungeonType === 'TEAM') throw new BadRequestException('20人本只能通过四人房间开战');
     const player = await this.players.findOne({ where: { id: playerId } });
     if (!player) throw new NotFoundException('player not found');
     if (!characterIds?.length || characterIds.length > 20 || new Set(characterIds).size !== characterIds.length) throw new BadRequestException('provide 1-20 unique characterIds');
@@ -194,14 +210,19 @@ export class DungeonsService {
     const frame = result.frames.filter((item) => item.time <= visible).at(-1) || result.frames[0];
     const ids = new Set(frame.units.map((row) => (row as unknown[])[0]));
     const rows = new Map(frame.units.map((row) => [(row as unknown[])[0], row as unknown[]]));
-    const playback = ticket!.playback as { speed: number; agreedPlayerIds: string[]; totalPlayers: number } | undefined;
+    const playback = ticket!.playback as { speed: number; agreedPlayerIds: string[]; totalPlayers: number; countdownEndsAt?: string } | undefined;
+    const countdown = playback?.countdownEndsAt ? Math.max(0, Math.ceil((Date.parse(playback.countdownEndsAt) - Date.now()) / 1000)) : 0;
     return { battleSeed, engineVersion: result.engineVersion, speed: playback?.speed || 4,
+      countdown,
       speedConsensus: playback ? { agreed: playback.agreedPlayerIds.length, total: playback.totalPlayers } : undefined,
-      ready: elapsed >= result.duration,
+      ready: !countdown && elapsed >= result.duration,
       frame, units: Object.fromEntries(Object.entries(result.units).filter(([id]) => ids.has(id)).map(([id, metadata]) =>
         [id, { ...(metadata as Record<string, unknown>), name: rows.get(id)?.[5], maxHealth: rows.get(id)?.[6], currentSkillCycle: rows.get(id)?.[7] }])),
-      events: result.events.filter((event) => event.time <= visible),
-      outcome: elapsed >= result.duration ? { success: result.success, duration: result.duration, damageScore: result.damageScore } : null };
+      events: result.events.filter((event) => event.time <= visible).slice(ticket!.dungeon && (ticket!.dungeon as OnlineDungeon).dungeonType === 'TEAM' ? -120 : 0),
+      outcome: !countdown && elapsed >= result.duration ? {
+        success: result.success, passed: result.passed ?? result.success, duration: result.duration,
+        damageScore: result.damageScore, bossesKilled: result.bossesKilled, bossesSpawned: result.bossesSpawned,
+      } : null };
   }
 
   async startRoom(manager: EntityManager, dungeonId: string, members: Array<{ playerId: string; characterIds: string[] }>, battleSeed: string, roomId: string) {
@@ -224,6 +245,14 @@ export class DungeonsService {
     }
     const roster = ordered as PlayerCharacterEntity[];
     const dungeon = this.assertCanEnter(dungeonId, roster);
+    if (dungeon.dungeonType === 'TEAM') {
+      if (members.length !== 4 || members.some(member => member.characterIds.length !== 5)) {
+        throw new BadRequestException('20人本需要4名玩家，每人5名角色');
+      }
+      for (const member of members) {
+        await this.assertRaidMember(manager, dungeon, member.playerId, roster.filter(character => character.playerId === member.playerId));
+      }
+    }
     const serverBattle = await this.simulation.simulate({
       seed: battleSeed, dungeon,
       characters: roster.map((character) => ({ ...character, attributeType: this.normalizeAttribute(character.attributeType) })),
@@ -241,7 +270,8 @@ export class DungeonsService {
           battleSeed, roomId, playerId: player.id, characterIds, characterOwners,
           assistCharacterIds: roster.filter((character) => character.playerId !== player.id).map((character) => character.id),
           dungeon, serverBattle, engineVersion: serverBattle.engineVersion, serverTime,
-          playback: { elapsed: 0, updatedAt: serverTime, speed: 1, agreedPlayerIds: [], totalPlayers: members.length },
+          playback: { elapsed: 0, updatedAt: serverTime, speed: 1, agreedPlayerIds: [], totalPlayers: members.length,
+            countdownEndsAt: dungeon.dungeonType === 'TEAM' ? new Date(Date.parse(serverTime) + 3000).toISOString() : undefined },
         },
       }));
     }
@@ -250,6 +280,7 @@ export class DungeonsService {
 
   async sweep(playerId: string, dungeonId: string, characterId: string, count: number, idempotencyKey?: string) {
     const dungeon = this.get(dungeonId);
+    if (dungeon.dungeonType === 'TEAM') throw new BadRequestException('20人本不开放扫荡');
     const sweepCount = Math.max(1, Math.min(10, Math.floor(count || 1)));
     return this.idempotency.execute(playerId, 'dungeon-sweep', idempotencyKey, { dungeonId, characterId, count: sweepCount }, async ({ manager, player }) => {
       const character = await manager.findOne(PlayerCharacterEntity, {
@@ -371,7 +402,7 @@ export class DungeonsService {
   private buildDungeons(): OnlineDungeon[] {
     const teamBalance = JSON.parse(readFileSync(resolve(process.env.BATTLE_WORKER_ROOT || '..',
       'data/content/team-dungeon-balance.json'), 'utf8')) as Record<'SQUAD' | 'TEAM', {
-        duration: number; bossSpawnTime: number; trashWaveCount: number; trashInterval: number;
+        duration: number; bossSpawnTime: number; bossSpawnTimes?: number[]; trashWaveCount: number; trashInterval: number;
       }>;
     const experience = ATTRIBUTE_DEFS.flatMap(([idPrefix, attributeType, name]) => (
       DIFFICULTIES.map(([difficulty, suffix, fullExp, gold]) => ({
@@ -403,8 +434,9 @@ export class DungeonsService {
         duration: dungeonType === 'SERVER_BOSS' ? 180 : teamBalance[dungeonType].duration, sweepUnlockCount: sweepRequirement(dungeonType),
         ...(dungeonType === 'SERVER_BOSS' ? {} : { timeline: {
           bossSpawnTime: teamBalance[dungeonType].bossSpawnTime,
+          bossSpawnTimes: teamBalance[dungeonType].bossSpawnTimes,
           trashWaveCount: teamBalance[dungeonType].trashWaveCount,
-          trashInterval: teamBalance[dungeonType].trashInterval, bossEncounters: 1,
+          trashInterval: teamBalance[dungeonType].trashInterval, bossEncounters: teamBalance[dungeonType].bossSpawnTimes?.length || 1,
         } }),
         rewardConfig: { type: 'boss' as const, fullExp: 0, gold: 0, spawnStartTime: 0, spawnInterval: 3,
           spawnWaveCount: 0, allowedMonsterTypes: ['SINGLE', 'GROUP_5'], characterExpPerSingleKill: 0, characterExpPerFiveGroupKills: 0 },

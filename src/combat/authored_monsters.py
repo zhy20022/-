@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 import random
+from .raid_monsters import RaidMonsters
 
 
 def states(unit):
@@ -14,6 +15,7 @@ def modifiers(unit):
     result = unit.status_manager.get_stat_modifiers() if unit.status_manager else {}
     result = dict(result)
     totals = {}
+    raid_buffs, raid_debuffs = {}, {}
     for item in states(unit):
         if item['kind'] == 'damage_conversion' and item.get('school') == 'magical':
             result['damage_to_magical'] = 1
@@ -24,7 +26,18 @@ def modifiers(unit):
         if item.get("bound_shield") and not any(s["kind"] == "shield" and s["source_skill"] == item["source_skill"] for s in states(unit)):
             continue
         for name in item.get("stats", []):
-            totals[name] = totals.get(name, 0) + item["value"]
+            if item.get("raid_stat"):
+                bucket = raid_debuffs if item.get("raid_debuff") else raid_buffs
+                if bucket is raid_debuffs:
+                    bucket[name] = max(bucket.get(name, 0), abs(item["value"]))
+                else:
+                    bucket[name] = min(1, bucket.get(name, 0) + item["value"])
+            else:
+                totals[name] = totals.get(name, 0) + item["value"]
+    for name in raid_buffs.keys() | raid_debuffs.keys():
+        value = raid_debuffs.get(name, 0)
+        sign = 1 if name.startswith("element_in_") else -1
+        totals[name] = totals.get(name, 0) + raid_buffs.get(name, 0) + sign * value
     for name, value in totals.items():
         # Debuffs cannot make a stat negative. Buffs add, never compound.
         fractional = (name in {'healing_received', 'crit_rate', 'crit_damage', 'ignore_defense',
@@ -148,7 +161,7 @@ def end_cast(battle, caster, before):
     sync_max_health(caster)
 
 
-class MonsterRuntime:
+class MonsterRuntime(RaidMonsters):
     def __init__(self, battle, rng=None):
         self.battle = battle
         self.rng = rng or random.Random()
@@ -166,6 +179,7 @@ class MonsterRuntime:
         unit.authored_runtime = self
 
     def add_group(self, units, definition):
+        units = list(units)
         entry = dict(definition=definition, units=units, fused=False, strengthened=False,
                      next_common=self.battle.current_time + definition["interval"] * 3,
                      common_count=0, rotation=0, started=self.battle.current_time)
@@ -174,12 +188,19 @@ class MonsterRuntime:
         for index, unit in enumerate(units):
             unit.authored_group = entry
             unit.mechanic_inactive = definition.get("mode") == "sequential" and index > 0
+            if definition.get("raid") and not getattr(unit, "boss_mechanic", None):
+                unit.boss_mechanic = dict(name=definition["name"], active=True)
         self.groups.append(entry)
+        if definition.get("raid"):
+            self.initialize_raid(entry)
+            self.raid_refresh(entry)
         self.refresh_groups()
 
     def refresh_groups(self):
         for entry in self.groups:
             config, units = entry["definition"], entry["units"]
+            if config.get("raid"):
+                continue
             alive = [u for u in units if u.is_alive()]
             if config.get("mode") == "sequential":
                 for unit in units:
@@ -251,13 +272,20 @@ class MonsterRuntime:
         config = unit.authored_monster
         ratio = unit.get_total_health_percentage()
         thresholds = [.5] if len(config["phases"]) == 2 else [.7, .35] if len(config["phases"]) == 3 else []
-        phase = max(unit.authored_phase, sum(ratio < threshold for threshold in thresholds))
+        if "thresholds" in config:
+            phase = max(unit.authored_phase, sum(ratio <= threshold for threshold in config["thresholds"]))
+        else:
+            phase = max(unit.authored_phase, sum(ratio < threshold for threshold in thresholds))
         if phase != unit.authored_phase:
             unit.authored_phase, unit.authored_cursor = phase, 0
             if getattr(unit, "boss_mechanic", None):
                 unit.boss_mechanic["phase"] = phase + 1
             self.battle._log(f"【阶段切换】{unit.character.name}进入第{phase + 1}阶段", "boss_mechanic")
     def step(self, unit):
+        entry = getattr(unit, "authored_group", None)
+        if entry and entry["definition"].get("raid"):
+            self.raid_step(entry)
+            return
         self.refresh_groups()
         if not unit.is_alive() or getattr(unit, "mechanic_inactive", False) or getattr(unit, "authored_retired", False):
             return
@@ -280,21 +308,26 @@ class MonsterRuntime:
 
     @staticmethod
     def negative(item):
-        return item["kind"] == "dot" or (item["kind"] == "stat" and item["value"] < 0)
+        return item["kind"] == "dot" or (item["kind"] == "stat" and (item["value"] < 0 or item.get("raid_debuff")))
 
     def targets(self, caster, target, primary):
         players = [u for u in self.battle.player_units if u.is_alive()]
         entry = getattr(caster, "authored_group", None)
+        raid = entry and entry["definition"].get("raid")
         allies = entry["units"] if entry else self.battle.enemy_units
-        allies = [u for u in allies if u.is_alive() and not getattr(u, "mechanic_inactive", False)]
+        allies = [u for u in allies if u.is_alive() and (raid or not getattr(u, "mechanic_inactive", False))]
         if target == "self":
             return [caster]
         if target == "allies":
             return allies
         if target == "all_monsters":
-            return [u for u in self.battle.enemy_units if u.is_alive() and not getattr(u, "mechanic_inactive", False)]
+            return [u for u in self.battle.enemy_units if u.is_alive() and (raid or not getattr(u, "mechanic_inactive", False))]
+        if target == "leader":
+            return [allies[0]] if allies and allies[0] is entry["units"][0] else []
         if target == "all":
             return players
+        if target in {"four", "five"}:
+            return self.rng.sample(players, min(len(players), 4 if target == "four" else 5))
         if target == "random":
             return [self.rng.choice(players)] if players else []
         return [primary] if primary and primary.is_alive() else []
@@ -302,9 +335,35 @@ class MonsterRuntime:
     def cast(self, caster, skill, triggered=False):
         before = begin_cast(caster)
         players = [u for u in self.battle.player_units if u.is_alive()]
-        primary = max(players, key=lambda u: u.current_health) if players else None
+        entry = getattr(caster, "authored_group", {})
+        raid = entry.get("definition", {}).get("raid")
+        if raid and players:
+            if skill.get("tank"):
+                from ..classes.profession import ProfessionType
+                tanks = [u for u in players if u.character.profession.profession_type in
+                         {ProfessionType.PHYSICAL_TANK, ProfessionType.MAGIC_TANK}]
+                players = tanks or players
+            primary = self.rng.choice(players)
+        else:
+            primary = max(players, key=lambda u: u.current_health) if players else None
         self.battle._log(f"【怪物技能】{caster.character.name}：{skill['name']}", "boss_skill", {"caster_id": caster.character.character_id, "skill_name": skill["name"]})
-        for index, component in enumerate(skill["effects"]):
+        components = list(enumerate(skill["effects"]))
+        if raid:
+            order = {"damage": 0, "hp_damage": 0, "heal": 1, "shield": 1, "lifesteal": 1, "fire_shield": 1}
+            components.sort(key=lambda item: order.get(item[1]["kind"], 2))
+        dealt = 0
+        for index, component in components:
+            if component["kind"] == "lifesteal":
+                caster.heal(dealt * component["value"], 0)
+                continue
+            if component["kind"] == "fire_shield":
+                minions = [u for u in entry["units"][4:] if u.is_alive()]
+                ministers = [u for u in entry["units"][1:4] if u.is_alive()]
+                if minions or ministers:
+                    target = self.rng.choice(minions or ministers)
+                    self.apply(caster, target, skill, index, dict(
+                        kind="shield", value=caster.max_health * (.02 if minions else .01) / target.max_health))
+                continue
             hits = int(component.get("hits", 1))
             for _ in range(hits):
                 targets = self.targets(caster, component.get("target", "single"), primary)
@@ -318,7 +377,7 @@ class MonsterRuntime:
                         if id(pool) in seen_pools:
                             continue
                         seen_pools.add(id(pool))
-                    self.apply(caster, target, skill, index, component)
+                    dealt += self.apply(caster, target, skill, index, component) or 0
         if not triggered:
             end_cast(self.battle, caster, before)
         for unit in list(self.battle.enemy_units):
@@ -360,6 +419,7 @@ class MonsterRuntime:
                 "caster_id": caster.character.character_id, "target_id": target.character.character_id,
                 "amount": dealt, "raw_amount": amount, "skill_name": skill["name"], "source": "authored_monster",
             })
+            return dealt
         elif kind == "heal":
             before = target.current_health
             target.heal(int(target.max_health * value), 0)
@@ -378,6 +438,9 @@ class MonsterRuntime:
             dead = {u.character.character_id for u in self.battle.player_units if u.is_dead()} - consumed
             caster.authored_corpses = consumed | dead
             target.heal(int(target.max_health * value * len(dead)), 0)
+        elif kind == "raid_cleanse":
+            if not self.raid_cleanse(target, 1):
+                target.heal(target.max_health * value, 0)
         elif kind in {"cleanse", "dispel", "steal"}:
             count = 0
             for current in list(states(target)):
@@ -411,6 +474,21 @@ class MonsterRuntime:
             item.update(key=key, source_skill=source_skill, name=skill["name"], remaining=None if item.get("permanent") or item.get("bound_shield") else item.get("casts"), owner=caster)
             if item.get("scaling") == "missing_health":
                 item["value"] *= 1 - caster.get_total_health_percentage()
+            if kind in {"stat", "random_attack_down"} and getattr(caster, "authored_group", {}).get("definition", {}).get("raid"):
+                item["raid_stat"] = True
+                item["raid_debuff"] = target.is_player
+                for name in item["stats"]:
+                    stat_key = f"{key}:{name}"
+                    current = next((s for s in states(target) if s.get("key") == stat_key), None)
+                    if target.is_player:
+                        if current:
+                            target.cast_effects.remove(current)
+                        states(target).append(dict(item, key=stat_key, stats=[name], remaining=2))
+                    elif current:
+                        current["value"] = min(1, current["value"] + item["value"])
+                    else:
+                        states(target).append(dict(item, key=stat_key, stats=[name], remaining=None))
+                return
             if kind == "shield":
                 target.cast_effects = [s for s in states(target) if s.get("key") != key]
                 item["amount"] = target.max_health * value

@@ -83,13 +83,13 @@ class DungeonProgress:
                     self.best_reward = rewards
             
             # 检查扫荡解锁
-            self.sweep_unlocked = self.qualifying_clears() >= self.sweep_unlock_count
+            self.sweep_unlocked = self.can_sweep()
         else:
             self.failed_attempts += 1
     
     def can_sweep(self) -> bool:
         """检查是否可以扫荡"""
-        return self.qualifying_clears() >= self.sweep_unlock_count
+        return self.dungeon_type != DungeonType.TEAM and self.qualifying_clears() >= self.sweep_unlock_count
 
     def qualifying_clears(self) -> int:
         if self.dungeon_type == DungeonType.SINGLE:
@@ -149,7 +149,9 @@ class DungeonProgressManager:
             dungeon = get_dungeon_by_id(dungeon_id)
             if dungeon:
                 self.progresses[dungeon_id].dungeon_type = dungeon.dungeon_type
-                self.progresses[dungeon_id].sweep_unlock_count = 5 if dungeon.dungeon_type == DungeonType.SQUAD else 10
+                self.progresses[dungeon_id].sweep_unlock_count = (
+                    0 if dungeon.dungeon_type == DungeonType.TEAM else 5 if dungeon.dungeon_type == DungeonType.SQUAD else 10
+                )
         return self.progresses[dungeon_id]
     
     def can_enter_dungeon(self, dungeon: Dungeon, player_data: Dict[str, Any]) -> bool:

@@ -8,7 +8,7 @@ const { ConfigService } = require('@nestjs/config');
 const service = new BattleSimulationService(new ConfigService({ BATTLE_WORKER_ROOT: resolve('..') }));
 const row = (i) => ({ id: `character-${i}`, characterConfigId: `character-${i}`, level: 100,
   attributeType: 'WIND', professionType: i % 5 === 1 ? 'HEALER' : 'PHYSICAL_MELEE_DPS', skillSlots: {}, equipment: {} });
-for (const [dungeonType, count, duration] of [['SINGLE', 1, 60], ['SQUAD', 5, 180], ['TEAM', 20, 240], ['SERVER_BOSS', 20, 180]]) {
+for (const [dungeonType, count, duration] of [['SINGLE', 1, 60], ['SQUAD', 5, 180], ['TEAM', 20, 180], ['SERVER_BOSS', 20, 180]]) {
   const input = { seed: 'fixed-trusted-seed', dungeon: { dungeonId: `probe-${dungeonType}`, name: 'probe',
     attributeType: 'WIND', dungeonType, duration, difficulty: 'normal' }, characters: Array.from({ length: count }, (_, i) => row(i)) };
   const first = await service.simulate(input);
@@ -70,8 +70,9 @@ const dungeons = new DungeonsService(null, service, null, null).list().dungeons;
 const balance = JSON.parse(readFileSync(resolve('../data/content/team-dungeon-balance.json'), 'utf8'));
 for (const dungeon of dungeons.filter(d => ['SQUAD', 'TEAM'].includes(d.dungeonType))) {
   assert.equal(dungeon.duration, balance[dungeon.dungeonType].duration);
-  assert.equal(dungeon.timeline.bossSpawnTime, 60);
-  assert.equal(dungeon.timeline.bossEncounters, 1);
+  assert.equal(dungeon.timeline.bossSpawnTime, dungeon.dungeonType === 'TEAM' ? 0 : 60);
+  assert.equal(dungeon.timeline.bossEncounters, dungeon.dungeonType === 'TEAM' ? 3 : 1);
+  if (dungeon.dungeonType === 'TEAM') assert.deepEqual(dungeon.timeline.bossSpawnTimes, [0, 60, 120]);
   assert(dungeon.timeline.bossSpawnTime < dungeon.duration);
 }
 const catalog = JSON.parse(readFileSync(resolve('../data/content/characters.json'), 'utf8').replace(/^\uFEFF/, '')).characters;
@@ -85,8 +86,15 @@ for (const [kind, size] of [['SQUAD', 5], ['TEAM', 20]]) {
   const dungeon = dungeons.find(d => d.dungeonType === kind && d.attributeType === 'WATER');
   const result = await service.simulate({ seed: 'team-schedule-regression', dungeon, characters });
   const bosses = Object.values(result.units).filter(u => !u.isPlayer && u.id.includes('_boss_'));
-  assert(bosses.length >= 1 && bosses.length <= (kind === 'SQUAD' ? 1 : 4), 'only one encounter may spawn');
-  assert(result.frames.every(f => f.time >= 60 || f.units.every(([id]) => !id.includes('_boss_'))));
+  assert(bosses.length >= 1);
+  if (kind === 'SQUAD') {
+    assert.equal(bosses.length, 1);
+    assert(result.frames.every(f => f.time >= 60 || f.units.every(([id]) => !id.includes('_boss_'))));
+  } else {
+    assert(result.frames[0].units.some(([id]) => id.includes('_boss_')));
+    assert(result.bossesSpawned >= 1 && result.bossesSpawned <= 3);
+    assert(result.bossesKilled <= result.bossesSpawned);
+  }
   assert(result.duration <= dungeon.duration, `${kind} must respect the configured time limit`);
   console.log(JSON.stringify({ kind, distinctCharacters: size, duration: result.duration, bossUnits: bosses.length, success: result.success }));
 }

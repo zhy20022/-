@@ -39,6 +39,7 @@ export interface OnlineLegacyDungeon {
   dungeon_type: string
   attribute_type: string
   is_unlocked: boolean
+  difficulty_unlock?: string
   description: string
   duration: number
   difficulty: string
@@ -198,7 +199,7 @@ const mapProgress = (progressRows: any[], dungeonId: string, sweepUnlockCount: n
   const flawlessCount = Number(row?.bestRecord?.flawlessCount ?? row?.best_record?.flawless_count ?? 0)
   const qualifyingCount = dungeonType === 'SINGLE' ? successfulAttempts
     : dungeonType === 'SQUAD' ? Number(row?.bestRecord?.soloClears || 0) : flawlessCount
-  const sweepUnlocked = qualifyingCount >= sweepUnlockCount
+  const sweepUnlocked = sweepUnlockCount > 0 && qualifyingCount >= sweepUnlockCount
   return {
     completion_count: successfulAttempts,
     flawless_count: flawlessCount,
@@ -217,7 +218,7 @@ export const mapOnlineDungeon = (dungeon: any, progressRows: any[] = [], charact
   const fullExp = Number(rewardConfig.fullExp || rewardConfig.base_exp || 0)
   const gold = Number(rewardConfig.gold || rewardConfig.base_gold || 0)
   const dungeonType = dungeon.dungeonType || dungeon.dungeon_type || 'SINGLE'
-  const sweepUnlockCount = dungeonType === 'SQUAD' ? 5 : 10
+  const sweepUnlockCount = dungeonType === 'TEAM' ? 0 : dungeonType === 'SQUAD' ? 5 : 10
   const progress = mapProgress(progressRows, dungeon.dungeonId || dungeon.dungeon_id, sweepUnlockCount, dungeonType)
   const matchingCount = characters.filter((character) => normalizeAttribute(character.attribute_type) === attribute).length
   const readyCount = characters.filter((character) => normalizeAttribute(character.attribute_type) === attribute && character.level >= 1).length
@@ -283,7 +284,7 @@ export const mapOnlineDungeon = (dungeon: any, progressRows: any[] = [], charact
       best_time_text: progress.best_record.duration ? `${progress.best_record.duration.toFixed(1)}秒` : '暂无',
       best_reward_text: progress.completion_count > 0 ? `满额经验结晶 ${fullExp}` : '暂无记录',
       sweep_unlocked: progress.sweep_unlocked,
-      sweep_text: progress.sweep_unlocked ? '已解锁' : `${dungeonType === 'SQUAD' ? '单人通关' : dungeonType === 'SINGLE' ? '通关' : '无阵亡通关'} ${progress.qualifying_count}/${sweepUnlockCount}`,
+      sweep_text: dungeonType === 'TEAM' ? '不可扫荡' : progress.sweep_unlocked ? '已解锁' : `${dungeonType === 'SQUAD' ? '单人通关' : dungeonType === 'SINGLE' ? '通关' : '无阵亡通关'} ${progress.qualifying_count}/${sweepUnlockCount}`,
       sweep_unlock_count: sweepUnlockCount,
     },
     online_raw: dungeon,
@@ -295,7 +296,18 @@ export const mapOnlineDungeon = (dungeon: any, progressRows: any[] = [], charact
     const bossTime = Number(dungeon.timeline?.bossSpawnTime ?? 60)
     const enemies: Record<string, string> = { FIRE: 'WOOD', WOOD: 'WIND', WIND: 'FIRE',
       WATER: 'EARTH', EARTH: 'THUNDER', THUNDER: 'WATER', LIGHT: 'DARK', DARK: 'LIGHT' }
-    mapped.description = world ? `全服Boss挑战，限时${mapped.duration}秒。` :
+    if (team) {
+      const qualified = characters.filter(c => c.level >= 100 && normalizeAttribute(c.attribute_type) === attribute)
+      const distinct = new Set(qualified.map(c => c.profession_type).filter(role => role && role !== 'UNKNOWN')).size
+      const squad = mapped.dungeon_id.replace(/_type_team_001.*$/, '_type_squad_001')
+      const cleared = progressRows.some(row => [squad, `${squad}_hard`, `${squad}_nightmare`].includes(row.dungeonId)
+        && Number(row.bestRecord?.soloClears || 0) > 0)
+      mapped.is_unlocked = distinct >= 5 && cleared
+      mapped.difficulty_unlock = distinct < 5 ? `同属性满级职业 ${distinct}/5` : cleared ? undefined : '须先单人通关对应属性五人本'
+    }
+    mapped.description = world ? `全服Boss挑战，限时${mapped.duration}秒。` : team
+      ? '四名玩家各派五名角色，无小怪波次。0:00、1:00、2:00 各随机登场一组 Boss，可重复。击败全部三组立即通关；存活至 3:00 即通过。每击败一组，每人获得 1 份专属材料。'
+      :
       `限时${mapped.duration}秒，前${bossTime}秒刷新小怪；第${bossTime}秒随机登场一套Boss组合。消灭全部敌人可提前通关，超时仍有敌人则挑战失败。`
     mapped.reward_config = { ...mapped.reward_config, type: 'boss',
       spawn_start_time: 0, spawn_interval: Number(dungeon.timeline?.trashInterval ?? 1),
@@ -303,7 +315,8 @@ export const mapOnlineDungeon = (dungeon: any, progressRows: any[] = [], charact
       character_exp_per_single_kill: 0, character_exp_per_five_group_kills: 0 }
     mapped.reward_preview = { reward_type: 'boss', title: '副本奖励',
       main: world ? '奖励按服务器结算结果发放'
-        : `每击杀Boss获得1份${team ? '角色专属道具' : '套装'}制作材料，全灭Boss额外2份`,
+        : team ? '每击败一组Boss，每名玩家获得1份角色专属道具制作材料'
+          : '每击杀Boss获得1份套装制作材料，全灭Boss额外2份',
       details: world ? [mapped.description] : [
         team ? '5份专属材料制作1件角色专属道具。' : '2份同属性套装材料制作1件套装部件。',
         mapped.description,

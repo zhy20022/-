@@ -27,8 +27,9 @@
   },
   "TEAM": {
     "duration": 180,
-    "bossSpawnTime": 60,
-    "trashWaveCount": 60,
+    "bossSpawnTimes": [0, 60, 120],
+    "bossSpawnTime": 0,
+    "trashWaveCount": 0,
     "trashInterval": 1,
     "bossStats": {"base_hp": 1800000, "base_attack": 3000, "base_defense": 500, "base_magic_attack": 3000, "base_magic_defense": 500},
     "encounterMultipliers": {
@@ -44,7 +45,7 @@
       "南明离雀": {"health": 1.3},
       "赤焰牯与熔岩犼": {"health": 1.6},
       "三昧火灵": {"health": 1.5, "shield": 0.3},
-      "断木元灵": {"health": 1.5, "attack": 1},
+      "断木龙蛟": {"health": 1.5, "attack": 1},
       "扶桑与若木": {"health": 1.5, "attack": 1},
       "四季灵木": {"health": 1.6, "shield": 0.15, "heal": 0.2},
       "垂天巨鹏": {"health": 1, "attack": 0.7, "shield": 0.1},

@@ -90,19 +90,23 @@ def simulate(request):
                       'stat_multiplier': {'normal': 1, 'hard': 1.6, 'nightmare': 2.4}[spec['difficulty']]})
     party = [character_from_snapshot(row) for row in request['characters']]
     flow = DungeonBattleFlow(dungeon, party)
+    flow.raid_seed = request['seed']
     # Rewards are exclusively owned by Nest's transaction, never by this worker.
     flow._calculate_rewards = lambda: None
     flow._start_actual_battle()
     battle = flow.battle
     battle.monster_runtime.rng = random.Random(request['seed'])
     metadata, frames = {}, []
-    frame_interval = max(1, math.ceil(duration / 30))
+    frame_interval = 1 if kind == DungeonType.TEAM else max(1, math.ceil(duration / 30))
     events = []
 
     def log(message, event_type='info', payload=None):
         if event_type in {'boss_skill', 'boss_mechanic', 'death', 'skill', 'exclusive_weapon_skill'}:
-            events.append({'time': battle.current_time, 'event_type': event_type, 'message': message, 'payload': payload or {}})
-            if len(events) > 512:
+            if kind == DungeonType.TEAM and event_type == "skill":
+                return
+            events.append({'time': (payload or {}).get('time', battle.current_time),
+                           'event_type': event_type, 'message': message, 'payload': payload or {}})
+            if kind != DungeonType.TEAM and len(events) > 512:
                 del events[0]
     battle._log = log
 
@@ -116,10 +120,12 @@ def simulate(request):
         frames.append({'time': round(battle.current_time, 2), 'units': [
             [u.character.character_id, round(u.current_health, 2),
              round(sum(s.get('amount', 0) for s in getattr(u, 'cast_effects', []) if s['kind'] == 'shield'), 2),
-             getattr(u, 'authored_phase', 0), bool(getattr(u, 'mechanic_inactive', False)),
+             max(getattr(u, 'authored_phase', 0), (getattr(u, 'boss_mechanic', None) or {}).get('phase', 1) - 1),
+             bool(getattr(u, 'mechanic_inactive', False)),
              u.character.name, u.max_health,
              [s['name'] for s in u.authored_monster['phases'][u.authored_phase]] if hasattr(u, 'authored_monster') else [],
-             bool(getattr(u, 'authored_group', {}).get('pool')), getattr(u, 'spawn_category', None) == 'boss']
+             bool(getattr(u, 'authored_group', {}).get('pool')), getattr(u, 'spawn_category', None) == 'boss',
+             bool(getattr(u, 'authored_invulnerable', False))]
             for u in units if u.is_alive() or u.is_player]})
 
     frame()
@@ -138,10 +144,11 @@ def simulate(request):
     alive = any(u.is_alive() for u in battle.player_units)
     success = flow.is_successful and alive
     return {'engineVersion': 'authored-python-v1', 'duration': round(battle.current_time, 2),
-        'success': success, 'survived': alive,
+        'success': success, 'survived': alive, 'passed': flow.passed if kind == DungeonType.TEAM else success,
         'noDeaths': all(u.is_alive() and not getattr(u, 'death_serial', 0) for u in battle.player_units),
         'bossesKilled': flow.bosses_killed,
-        'bossesSpawned': sum(1 for unit in battle.enemy_units if getattr(unit, 'spawn_category', None) == 'boss'),
+        'bossesSpawned': flow.bosses_spawned if kind == DungeonType.TEAM else sum(
+            1 for unit in battle.enemy_units if getattr(unit, 'spawn_category', None) == 'boss'),
         'singleMonstersKilled': flow.single_monsters_killed,
         'groupMonstersKilled': flow.group_monsters_killed,
         'damageScore': int(sum(row['total_damage'] for row in battle.damage_stats.values())),

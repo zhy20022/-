@@ -8,6 +8,11 @@ def test_sweep_requirements():
     manager = DungeonProgressManager("sweep-test")
     for dungeon in get_dungeon_database().get_all_dungeons():
         progress = manager.get_progress(dungeon.dungeon_id)
+        if dungeon.dungeon_type == DungeonType.TEAM:
+            for _ in range(12):
+                progress.add_attempt(True, 120, is_solo=False, no_deaths=True)
+            assert not manager.can_sweep_dungeon(dungeon)
+            continue
         if dungeon.dungeon_type == DungeonType.SQUAD:
             for _ in range(10):
                 progress.add_attempt(True, 60, is_solo=False, no_deaths=True)
@@ -29,4 +34,4 @@ def test_boss_materials():
         partial = RewardCalculator.calculate_reward(dungeon, 60, 0, bosses_killed=2)
         assert partial.rewards["material_count"] == 2
         complete = RewardCalculator.calculate_reward(dungeon, 60, 0, bosses_killed=4, is_completed=True)
-        assert complete.rewards["material_count"] == 6
+        assert complete.rewards["material_count"] == (3 if dungeon.dungeon_type == DungeonType.TEAM else 6)

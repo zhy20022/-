@@ -106,6 +106,7 @@ interface BossMechanicInfo {
   sequential_activation?: boolean
   skill_slot_total?: number
   active?: boolean
+  invulnerable?: boolean
   strengthened?: boolean
 }
 
@@ -359,6 +360,7 @@ const BattlePage: React.FC = () => {
   const [speedUpdating, setSpeedUpdating] = useState(false)
   const [loading, setLoading] = useState(false)
   const [battleResult, setBattleResult] = useState<BattleResultPayload | null>(null)
+  const [raidLikes, setRaidLikes] = useState<Record<string, number>>({})
   const [battleNotice, setBattleNotice] = useState('')
   const [connectionState, setConnectionState] = useState<'online' | 'offline' | 'reconnecting'>(() => (
     typeof navigator === 'undefined' || navigator.onLine ? 'online' : 'offline'
@@ -479,6 +481,9 @@ const BattlePage: React.FC = () => {
     try {
       const state = location.state || {}
       if (state.multiplayer_room_id) {
+        if (isOnlineMode && state.dungeon?.dungeon_type === 'TEAM') {
+          await onlineApi.post(`/multiplayer-rooms/${state.multiplayer_room_id}/reopen`)
+        }
         navigate('/dungeons/multiplayer', { state: { dungeon_id: state.dungeon_id, rematch: true } })
         return
       }
@@ -659,7 +664,7 @@ const BattlePage: React.FC = () => {
           ? `当前速度：${status.speed}x，4x同意：${status.speedConsensus.agreed}/${status.speedConsensus.total}`
           : `当前速度：${status.speed}x`)
         setLoading(false)
-        setBattleNotice(status.ready ? '战斗结束，正在确认奖励。' : '战斗已同步。')
+        setBattleNotice(status.countdown ? `${status.countdown}秒后开战` : status.ready ? '战斗结束，正在确认奖励。' : '战斗已同步。')
         if (status.ready && status.outcome) {
           const settled = await settleOnlineExperienceBattle(playerId, dungeonId, characterIds, seed, () => disposed, multiplayerRoomId)
           if (settled && !disposed) stopOnlineBattleTimer()
@@ -720,7 +725,8 @@ const BattlePage: React.FC = () => {
       const serverRewards = response.data?.serverRewards || {}
       const progress = response.data?.progress || {}
       const dungeonType = location.state?.dungeon?.dungeon_type || 'SINGLE'
-      const sweepCount = dungeonType === 'SQUAD' ? 5 : 10
+      const sweepCount = dungeonType === 'TEAM' ? 0 : dungeonType === 'SQUAD' ? 5 : 10
+      const passed = response.data?.outcome === 'passed'
       const qualifyingClears = Number(dungeonType === 'SINGLE' ? progress.successfulAttempts || 0
         : dungeonType === 'SQUAD' ? progress.bestRecord?.soloClears || 0 : progress.bestRecord?.flawlessCount || 0)
       window.dispatchEvent(new Event('gamer:resources-changed'))
@@ -729,7 +735,7 @@ const BattlePage: React.FC = () => {
         player_id: playerId,
         dungeon_id: dungeonId,
         state: { code: 'finished', label: '已结算' },
-        outcome: { success: response.data.record.success, code: response.data.record.success ? 'success' : 'failed', label: response.data.record.success ? '通关' : '失败' },
+        outcome: { success: response.data.record.success, code: response.data.record.success ? 'success' : passed ? 'passed' : 'failed', label: response.data.record.success ? '通关' : passed ? '通过（未全灭Boss）' : '失败' },
         duration: response.data.record.duration,
         rewards: { serverRewards, rewards: {
           '经验结晶': Number(serverRewards.expCrystals || 0),
@@ -748,9 +754,9 @@ const BattlePage: React.FC = () => {
           total_attempts: Number(progress.totalAttempts || 0),
           successful_attempts: Number(progress.successfulAttempts || 0),
           failed_attempts: Number(progress.failedAttempts || 0),
-          sweep_unlocked: qualifyingClears >= sweepCount,
+          sweep_unlocked: sweepCount > 0 && qualifyingClears >= sweepCount,
           sweep_unlock_count: sweepCount,
-          sweep_text: qualifyingClears >= sweepCount ? '已解锁'
+          sweep_text: dungeonType === 'TEAM' ? '不可扫荡' : qualifyingClears >= sweepCount ? '已解锁'
             : `${dungeonType === 'SQUAD' ? '单人通关' : dungeonType === 'SINGLE' ? '通关' : '无阵亡通关'} ${qualifyingClears}/${sweepCount}`,
         },
         finished_at: new Date().toISOString(),
@@ -1616,9 +1622,22 @@ const BattlePage: React.FC = () => {
                 <div className="battle-result-actions">
                   <button onClick={() => navigateToDungeons(battleResult)}>返回副本选择界面</button>
                   <button disabled={retrying || Boolean(battleResult.error)} onClick={() => void retryBattle()}>
-                    {retrying ? '准备中...' : '再次战斗'}
+                    {retrying ? '准备中...' : location.state?.multiplayer_room_id && location.state?.dungeon?.dungeon_type === 'TEAM' ? '返回房间再战' : '再次战斗'}
                   </button>
                 </div>
+                {isOnlineMode && location.state?.multiplayer_room_id && location.state?.dungeon?.dungeon_type === 'TEAM' && (
+                  <div className="battle-result-actions">
+                    {((location.state.room_members || []) as Array<{ id: string; name: string }>)
+                      .filter(member => member.id !== location.state.player_id).map(member => (
+                        <button key={member.id} disabled={raidLikes[member.id] !== undefined} onClick={async () => {
+                          try {
+                            const response = await onlineApi.post(`/multiplayer-rooms/${location.state.multiplayer_room_id}/like/${member.id}`)
+                            setRaidLikes(current => ({ ...current, [member.id]: Number(response.data.count) }))
+                          } catch (error) { setBattleNotice(getOnlineModeError(error, '点赞失败')) }
+                        }}>{raidLikes[member.id] !== undefined ? `${member.name} · 已点赞` : `点赞 ${member.name}`}</button>
+                      ))}
+                  </div>
+                )}
               </div>
             )}
 
@@ -1668,6 +1687,7 @@ const BattlePage: React.FC = () => {
                         <div className="boss-unit-badges">
                           <span>{unit.boss_type || 'Boss'} · 阶段 {unit.phase || 1}</span>
                           {unit.boss_mechanic?.active === false && <span>待激活</span>}
+                          {unit.boss_mechanic?.invulnerable && <span>无敌</span>}
                           {unit.boss_mechanic?.strengthened && <span>强化</span>}
                           {unit.boss_mechanic?.shared_health && <span>共血</span>}
                         </div>

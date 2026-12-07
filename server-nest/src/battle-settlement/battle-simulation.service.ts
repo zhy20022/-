@@ -8,6 +8,7 @@ export interface ServerBattle extends Record<string, unknown> {
   duration: number;
   success: boolean;
   survived: boolean;
+  passed?: boolean;
   noDeaths?: boolean;
   bossesKilled?: number;
   bossesSpawned?: number;
@@ -45,7 +46,7 @@ export class BattleSimulationService {
             const result = JSON.parse(stdout) as ServerBattle;
             if (result.engineVersion !== 'authored-python-v1' || !Number.isFinite(result.duration) ||
                 result.duration < 0 || result.duration > 300 || typeof result.success !== 'boolean' ||
-                !Array.isArray(result.frames) || result.frames.length > 32 ||
+                !Array.isArray(result.frames) || result.frames.length > 182 ||
                 !Number.isSafeInteger(result.damageScore) || result.damageScore < 0) throw new Error('invalid worker result');
             accept(result);
           } catch {

@@ -143,15 +143,13 @@ class RewardCalculator:
         reward_config: Dict[str, Any],
         is_completed: bool = False
     ) -> DungeonReward:
-        boss_material = max(0, int(bosses_killed))
-        clear_bonus = 2 if is_completed and boss_material else 0
-        material_count = boss_material + clear_bonus
+        boss_material = min(3, max(0, int(bosses_killed)))
 
         return DungeonReward("exclusive_material", {
-            "material_count": material_count,
+            "material_count": boss_material,
             "time_reward": 0,
             "boss_reward": boss_material,
-            "clear_bonus": clear_bonus,
+            "clear_bonus": 0,
         })
 
     @staticmethod

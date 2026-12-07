@@ -107,8 +107,11 @@ class BattleUnit:
         else:
             self.current_health = max(0, self.current_health - total_damage)
         context['dealt'] = max(0, context['old_health'] - self.current_health)
+        runtime = getattr(self, "authored_runtime", None)
+        if total_damage and runtime and entry and entry["definition"].get("raid"):
+            runtime.raid_after_damage(self)
         hook('after_damage', self, context)
-        if self.is_dead():
+        if self.is_dead() and not getattr(self, "authored_retired", False):
             self.death_time = getattr(context['battle'], 'current_time', 0)
             self.death_serial = getattr(self, 'death_serial', 0) + 1
             if context['battle']:

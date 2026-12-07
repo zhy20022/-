@@ -2734,7 +2734,7 @@ def _calculate_sweep_reward(dungeon, progress: Optional[Any]) -> Dict[str, Any]:
 
 
 def _get_sweep_unlock_count(dungeon) -> int:
-    return 5 if dungeon.dungeon_type == DungeonType.SQUAD else 10
+    return 0 if dungeon.dungeon_type == DungeonType.TEAM else 5 if dungeon.dungeon_type == DungeonType.SQUAD else 10
 
 
 def _get_sweep_clear_count(dungeon, progress) -> int:
@@ -2897,7 +2897,7 @@ def _build_reward_preview_payload(dungeon) -> Dict[str, Any]:
         return {
             "reward_type": reward_type,
             "title": title,
-            "main": f"每击杀1个Boss获得1份{title}，通关额外获得2份。",
+            "main": f"每击败一组Boss，每位玩家获得1份{title}。" if exclusive else f"每击杀1个Boss获得1份{title}，通关额外获得2份。",
             "details": ["5份制作1件角色专属道具。" if exclusive else "2份同属性材料制作1件套装部件。"],
             "thresholds": [],
         }
@@ -2986,7 +2986,7 @@ def _build_progress_summary(progress: Optional[Any], dungeon) -> Dict[str, Any]:
     else:
         completion_count = progress.completion_count
         total_attempts = progress.total_attempts
-        sweep_unlocked = _get_sweep_clear_count(dungeon, progress) >= _get_sweep_unlock_count(dungeon)
+        sweep_unlocked = dungeon.dungeon_type != DungeonType.TEAM and _get_sweep_clear_count(dungeon, progress) >= _get_sweep_unlock_count(dungeon)
         best_record = progress.best_record or {}
     sweep_unlock_count = _get_sweep_unlock_count(dungeon)
     best_duration = best_record.get("duration")
@@ -2996,7 +2996,7 @@ def _build_progress_summary(progress: Optional[Any], dungeon) -> Dict[str, Any]:
         "best_time_text": f"{float(best_duration):.1f}s" if best_duration else "None",
         "best_reward_text": _format_best_reward_text(best_record),
         "sweep_unlocked": sweep_unlocked,
-        "sweep_text": "Unlocked" if sweep_unlocked else f"{_get_sweep_clear_count(dungeon, progress)}/{sweep_unlock_count}",
+        "sweep_text": "不可扫荡" if not sweep_unlock_count else "Unlocked" if sweep_unlocked else f"{_get_sweep_clear_count(dungeon, progress)}/{sweep_unlock_count}",
         "sweep_unlock_count": sweep_unlock_count,
     }
 
@@ -3782,6 +3782,7 @@ def get_dungeons():
         player_data = {
             'characters': [c.to_dict() for c in characters],
             'is_solo': True,
+            'solo_completed_dungeons': [p.dungeon_id for p in progress_records if (p.best_record or {}).get('solo_clears', 0) > 0],
             'completed_dungeons': [
                 progress.dungeon_id for progress in progress_records
                 if progress.is_completed or progress.completion_count > 0
@@ -3805,7 +3806,7 @@ def get_dungeons():
             dungeon_dict['progress'] = {
                 'completion_count': progress.completion_count,
                 'total_attempts': progress.total_attempts,
-                'sweep_unlocked': progress.sweep_unlocked,
+                'sweep_unlocked': dungeon.dungeon_type != DungeonType.TEAM and progress.sweep_unlocked,
                 'sweep_unlock_count': _get_sweep_unlock_count(dungeon),
                 'best_record': progress.best_record or {}
             }
@@ -3890,6 +3891,7 @@ def get_dungeon_detail(dungeon_id: str):
         player_data = {
             'characters': [c.to_dict() for c in characters],
             'is_solo': True,
+            'solo_completed_dungeons': [p.dungeon_id for p in all_progress if (p.best_record or {}).get('solo_clears', 0) > 0],
             'completed_dungeons': [
                 record.dungeon_id for record in all_progress
                 if record.is_completed or record.completion_count > 0
@@ -3905,7 +3907,7 @@ def get_dungeon_detail(dungeon_id: str):
             dungeon_dict['progress'] = {
                 'completion_count': progress.completion_count,
                 'total_attempts': progress.total_attempts,
-                'sweep_unlocked': progress.sweep_unlocked,
+                'sweep_unlocked': dungeon.dungeon_type != DungeonType.TEAM and progress.sweep_unlocked,
                 'sweep_unlock_count': _get_sweep_unlock_count(dungeon),
                 'best_record': progress.best_record or {}
             }
@@ -4022,6 +4024,8 @@ def sweep_dungeon(dungeon_id: str):
     dungeon = get_dungeon(dungeon_id)
     if not dungeon:
         return jsonify({'success': False, 'message': 'error'}), 404
+    if dungeon.dungeon_type == DungeonType.TEAM:
+        return jsonify({'success': False, 'message': '20人本不开放扫荡'}), 400
     
     # 妫€鏌ユ槸鍚﹀彲浠ユ壂鑽★紙鍙湁1浜烘湰鍜?浜烘湰鍙互鎵崱锛?    if dungeon.dungeon_type.value not in ['1浜烘湰', '5浜烘湰']:
     

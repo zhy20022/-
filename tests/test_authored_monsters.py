@@ -27,7 +27,7 @@ def setup_encounter(definition, players=5):
     enemies = [unit(f"e{i}") for i, _ in enumerate(definition.get("members", [definition]))]
     battle = Battle(party, enemies)
     battle.monster_runtime.rng = random.Random(17)
-    definition = dict(interval=4, **definition) if "interval" not in definition else definition
+    definition = dict(interval=1 if definition.get("raid") else 4, **definition) if "interval" not in definition else definition
     for enemy, member in zip(enemies, definition.get("members", [definition])):
         battle.monster_runtime.attach(enemy, member, definition["interval"])
     battle.monster_runtime.add_group(enemies, definition)
@@ -123,31 +123,25 @@ class AuthoredMonsterTests(unittest.TestCase):
         self.assertEqual(player.current_health, player.max_health)
         self.assertAlmostEqual(states(player)[0]["amount"], 1000)
 
-    def test_shared_pool_heals_once_and_fuses_one_unit(self):
+    def test_independent_twins_fuse_at_twenty_percent(self):
         battle = setup_encounter(TEAM["WATER"][1])
         first, second = battle.enemy_units
         first.take_damage(5000, 0)
-        self.assertEqual(first.current_health, second.current_health)
-        battle.monster_runtime.cast(first, skill("heal", effect("heal", "allies", .1)), triggered=True)
-        self.assertEqual(first.current_health, 17000)
-        first.take_damage(12000, 0)
-        battle.monster_runtime.refresh_groups()
-        self.assertEqual(len(battle.enemy_units), 1)
-        self.assertEqual(first.current_health, 9000)
-        first.take_damage(4000, 0)
-        battle.monster_runtime.refresh_groups()
-        self.assertEqual(first.current_health, 5000)
-        self.assertTrue(second.authored_retired)
+        self.assertEqual(second.current_health, 10000)
+        first.take_damage(3001, 0)
+        live = [u for u in battle.enemy_units if u.is_alive()]
+        self.assertEqual([(u.character.name, u.current_health) for u in live], [("澜渊", 4000)])
+        self.assertTrue(first.authored_retired and second.authored_retired)
 
     def test_phase_crossing_is_latched_before_healing(self):
         battle = setup_encounter(TEAM["EARTH"][0])
         boss = battle.enemy_units[0]
         boss.take_damage(7000, 0)
-        self.assertEqual(boss.authored_phase, 2)
+        self.assertEqual(boss.authored_phase, 1)
         boss.heal(7000, 0)
         battle.current_time = 4
         battle.monster_runtime.step(boss)
-        self.assertEqual(boss.authored_phase, 2)
+        self.assertEqual(boss.authored_phase, 1)
         cast = next(log for log in reversed(battle.battle_log) if log["event_type"] == "boss_skill")
         self.assertEqual(cast["payload"]["skill_name"], "地龙翻身")
 
@@ -201,30 +195,37 @@ class AuthoredMonsterTests(unittest.TestCase):
         self.assertEqual(recorded, sum(row["total_damage"] for row in battle.damage_stats.values()))
 
     def test_shared_lethal_reports_each_member_once(self):
-        battle = setup_encounter(TEAM["WATER"][1], players=0)
+        battle = setup_encounter(TEAM["WATER"][2], players=0)
         callbacks = []
         battle.set_enemy_killed_callback(lambda dead: callbacks.append(dead.character.character_id))
         battle.enemy_units[0].take_damage(50000, 0)
         battle._process_skill_casting(1)
         battle._process_skill_casting(1)
-        self.assertEqual(len(callbacks), 2)
-        self.assertEqual(len(set(callbacks)), 2)
+        self.assertEqual(len(callbacks), 3)
+        self.assertEqual(len(set(callbacks)), 3)
 
     def test_sequential_activation_and_rotation(self):
-        battle = setup_encounter(TEAM["DARK"][2])
-        first, second, third = battle.enemy_units
+        battle = setup_encounter(TEAM["WOOD"][2])
+        first, second, third, fourth = battle.enemy_units
         self.assertTrue(second.mechanic_inactive)
         second.take_damage(99999, 0)
         self.assertEqual(second.current_health, second.max_health)
-        first.take_damage(99999, 0)
-        battle.monster_runtime.refresh_groups()
+        for second_tick in (1, 2):
+            battle.current_time = second_tick
+            battle.monster_runtime.step(first)
         self.assertFalse(second.mechanic_inactive)
         self.assertTrue(third.mechanic_inactive)
         rotating = setup_encounter(TEAM["EARTH"][2])
         self.assertEqual(states(rotating.enemy_units[0])[0]["stats"], ["attack"])
-        rotating.current_time = 30
-        rotating.monster_runtime.refresh_groups()
-        self.assertEqual(states(rotating.enemy_units[0])[0]["stats"], ["magic_attack"])
+        original = [states(u)[0]["stats"][0] for u in rotating.enemy_units]
+        for second_tick in range(1, 40):
+            rotating.current_time = second_tick
+            rotating.monster_runtime.step(rotating.enemy_units[0])
+            current = [states(u)[0]["stats"][0] for u in rotating.enemy_units]
+            if current != original:
+                break
+        self.assertCountEqual(original, current)
+        self.assertTrue(all(a != b for a, b in zip(original, current)))
 
     def test_visual_summons_add_no_units(self):
         battle = setup_encounter(WORLD["DARK"])

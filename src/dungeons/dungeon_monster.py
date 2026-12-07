@@ -83,7 +83,10 @@ class MonsterSpawner:
             self.spawn_times = [start_time + i * interval for i in range(wave_count)]
             self.boss_spawn_times = []
         
-        elif self.dungeon.dungeon_type in (DungeonType.SQUAD, DungeonType.TEAM):
+        elif self.dungeon.dungeon_type == DungeonType.TEAM:
+            self.boss_spawn_times = list(team_config(DungeonType.TEAM)["bossSpawnTimes"])
+
+        elif self.dungeon.dungeon_type == DungeonType.SQUAD:
             config = team_config(self.dungeon.dungeon_type)
             self.spawn_times = [i * config['trashInterval'] for i in range(config['trashWaveCount'])]
             self.boss_spawn_times = [float(config['bossSpawnTime'])]
@@ -120,7 +123,7 @@ class MonsterSpawner:
         # 检查Boss生成
         for boss_time in self.boss_spawn_times:
             if last_check_time < boss_time <= current_time:
-                boss_type = self._get_random_boss_type()
+                boss_type = "SINGLE" if self.dungeon.dungeon_type == DungeonType.TEAM else self._get_random_boss_type()
                 spawns.append({
                     "type": "boss",
                     "boss_type": boss_type,
@@ -191,7 +194,7 @@ class MonsterSpawner:
             return len(self.spawn_times) * 3 + 1
         
         elif self.dungeon.dungeon_type == DungeonType.TEAM:
-            return len(self.spawn_times) * 3 + 3
+            return len(self.boss_spawn_times)
         
         elif self.dungeon.dungeon_type == DungeonType.SERVER_BOSS:
             # 世界boss本：1个boss

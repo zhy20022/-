@@ -1,11 +1,12 @@
 export interface ServerBattleStatus {
   ready: boolean
   speed: number
+  countdown?: number
   speedConsensus?: { agreed: number; total: number }
   frame: { time: number; units: unknown[][] }
   units: Record<string, { isPlayer: boolean; attributeType?: string; definition?: { phases?: unknown[]; shared_health?: boolean } }>
   events: Array<{ time: number; event_type: string; message: string; payload?: Record<string, unknown> }>
-  outcome: { success: boolean; duration: number; damageScore: number } | null
+  outcome: { success: boolean; passed?: boolean; duration: number; damageScore: number } | null
 }
 
 export function serverBattleSnapshot(status: ServerBattleStatus, duration: number) {
@@ -23,13 +24,13 @@ export function serverBattleSnapshot(status: ServerBattleStatus, duration: numbe
       shield: Number(row[2]), phase: Number(row[3]) + 1,
       current_skills: Array.isArray(row[7]) ? row[7].map(String) : [],
       spawn_category: row[9] ? 'boss' : 'minion',
-      boss_mechanic: { active: !row[4], shared_health: Boolean(row[8]) },
+      boss_mechanic: { active: !row[4], shared_health: Boolean(row[8]), invulnerable: Boolean(row[10]) },
       isPlayer: meta.isPlayer,
     }
   })
   const events = status.events.map(event => ({ ...event, time_text: `${event.time.toFixed(1)}s` }))
   return {
-    flow_state: { code: status.ready ? 'reward' : 'running', label: status.ready ? '结算中' : '战斗中' },
+    flow_state: { code: status.ready ? 'reward' : status.countdown ? 'countdown' : 'running', label: status.ready ? '结算中' : status.countdown ? `${status.countdown}秒后开战` : '战斗中' },
     battle_state: { code: status.ready ? 'completed' : 'running', label: status.ready ? '已结束' : '进行中' },
     current_time: status.frame.time, duration, battle_speed: status.speed,
     player_units: units.filter(unit => unit.isPlayer),

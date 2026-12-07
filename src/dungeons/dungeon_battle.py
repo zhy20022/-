@@ -99,6 +99,9 @@ class DungeonBattleFlow:
         self.group_monsters_killed = 0
         self.groups_killed = 0
         self.bosses_killed = 0
+        self.bosses_spawned = 0
+        self.passed = False
+        self._raid_enrage_level = 0
         self.duration = 0.0
         self.last_spawn_check_time = -0.001  # 上次检查生成时间，允许0秒首波生成
         self.is_successful = False
@@ -183,10 +186,9 @@ class DungeonBattleFlow:
         if self.dungeon.dungeon_type != DungeonType.TEAM:
             return []
         return [
-            {"index": 0, "name": "Gate Breach", "start": 0.0, "base_pressure": 14, "reward_weight": 1},
-            {"index": 1, "name": "Add Control", "start": 60.0, "base_pressure": 30, "reward_weight": 2},
-            {"index": 2, "name": "Boss Chain", "start": 120.0, "base_pressure": 48, "reward_weight": 3},
-            {"index": 3, "name": "Final Clash", "start": 195.0, "base_pressure": 68, "reward_weight": 4},
+            {"index": 0, "name": "第一波 Boss", "start": 0.0, "base_pressure": 14, "reward_weight": 1},
+            {"index": 1, "name": "第二波 Boss", "start": 60.0, "base_pressure": 30, "reward_weight": 2},
+            {"index": 2, "name": "第三波 Boss", "start": 120.0, "base_pressure": 48, "reward_weight": 3},
         ]
 
     def _classify_team_role(self, character: Character) -> str:
@@ -314,27 +316,6 @@ class DungeonBattleFlow:
         self.team_pressure_peak = max(self.team_pressure_peak, self.team_pressure)
         self.team_pressure_samples.append(self.team_pressure)
 
-        if self.team_pressure >= 80 and self.current_time - self.team_last_pressure_tick >= 10.0:
-            self.team_last_pressure_tick = self.current_time
-            damage_ratio = 0.02 if self.team_pressure < 90 else 0.035
-            total_damage = 0
-            for unit in alive_players:
-                damage = max(1, int(unit.max_health * damage_ratio))
-                unit.take_damage(damage, 0)
-                total_damage += damage
-            event = {
-                "time": round(self.current_time, 1),
-                "pressure": self.team_pressure,
-                "damage": total_damage,
-                "phase": self.team_phase_name,
-            }
-            self.team_pressure_events.append(event)
-            self.battle._log(
-                f"[Team Pressure] pressure {self.team_pressure}, raid-wide damage {total_damage}.",
-                "team_pressure",
-                event
-            )
-
     def get_team_status(self) -> Optional[Dict[str, Any]]:
         if not self._is_team_dungeon():
             return None
@@ -461,6 +442,9 @@ class DungeonBattleFlow:
         Args:
             delta_time: 时间增量（秒）
         """
+        if self.state == DungeonBattleState.IN_BATTLE and self._is_team_dungeon():
+            self._update_raid(delta_time)
+            return
         if self.state == DungeonBattleState.COUNTDOWN:
             # 倒计时
             self.countdown_time -= delta_time
@@ -492,6 +476,30 @@ class DungeonBattleFlow:
                         self._on_battle_victory()
                 elif self.battle.state == BattleState.DEFEAT:
                     self._on_battle_defeat()
+
+    def _update_raid(self, delta_time):
+        # Keep the same simulation cadence at every playback speed.
+        remaining = min(delta_time, self.dungeon.duration - self.current_time)
+        while remaining > 1e-9 and self.state == DungeonBattleState.IN_BATTLE:
+            step = min(.25, remaining, int(self.current_time) + 1 - self.current_time)
+            next_time = self.current_time + step
+            self.current_time = self.duration = next_time
+            level = max(0, min(5, int(next_time) - (self.dungeon.duration - 5) + 1))
+            if level > self._raid_enrage_level:
+                self._raid_enrage_level = level
+                if any(unit.is_alive() for unit in self.battle.enemy_units):
+                    self.battle.monster_runtime.enrage_raid(level)
+                    self.battle._log(f"【末段狂暴】存活怪物数值提升20%（{level}/5）", "boss_mechanic", {"time": next_time})
+            self.battle.update(step)
+            self._spawn_monsters()
+            self._update_team_pressure(step)
+            if self.battle.state == BattleState.DEFEAT:
+                self._on_battle_defeat()
+            elif self.current_time >= self.dungeon.duration:
+                self._on_timeout()
+            elif self.battle.state == BattleState.VICTORY:
+                self._on_battle_victory()
+            remaining -= step
     
     def _start_actual_battle(self):
         """开始实际战斗"""
@@ -531,6 +539,9 @@ class DungeonBattleFlow:
         )
         
         self.battle.start()
+        if hasattr(self, "raid_seed"):
+            import random
+            self.battle.monster_runtime.rng = random.Random(self.raid_seed)
         self._spawn_monsters()
         print("战斗开始！")
     
@@ -722,20 +733,27 @@ class DungeonBattleFlow:
         from ..enemies.enemy_factory import EnemyFactory
         from .team_balance import team_config, tuned_encounter
 
-        definition = random.choice(encounters(self.dungeon.dungeon_type.name, self.dungeon.attribute_type.name))
+        raid = self._is_team_dungeon()
+        rng = self.battle.monster_runtime.rng if raid else random
+        definition = rng.choice(encounters(self.dungeon.dungeon_type.name, self.dungeon.attribute_type.name))
         tuning = team_config(self.dungeon.dungeon_type).get('encounterMultipliers', {}).get(definition['name'], {})
-        definition = tuned_encounter(definition, tuning)
+        if not raid:
+            definition = tuned_encounter(definition, tuning)
         members = definition.get("members", [definition])
+        weight = sum(member.get("hp", 1) for member in members)
         group_id = f"authored_{len(self.battle.monster_runtime.groups)}_{len(self.battle.enemy_units)}"
         units = []
+        self.bosses_spawned += 1
         for member in members:
             enemy = EnemyFactory.create_boss(self.dungeon, "SINGLE", self.current_time, len(self.battle.enemy_units))
             unit = enemy.battle_unit
             # Encounter HP budget is independent of the number of portraits.
-            unit.max_health = max(1, int(unit.max_health * tuning.get('health', 1) / len(members)))
+            unit.max_health = max(1, round(unit.max_health * tuning.get('health', 1) * member.get("hp", 1) / weight))
             unit.character.hp = unit.max_health
-            unit.character.attack = int(unit.character.attack * tuning.get('attack', 1))
-            unit.character.magic_attack = int(unit.character.magic_attack * tuning.get('attack', 1))
+            power = tuning.get('attack', 1) * member.get("attack", 1)
+            unit.character.attack = int(unit.character.attack * power)
+            unit.character.magic_attack = int(unit.character.magic_attack * power)
+            unit.character.defense = int(unit.character.defense * member.get("defense", 1))
             unit.current_health = unit.max_health
             unit._sync_legacy_health_fields()
             unit.spawn_category = "boss"
@@ -827,6 +845,7 @@ class DungeonBattleFlow:
     def _on_battle_victory(self):
         """战斗胜利"""
         self.is_successful = True
+        self.passed = True
         self.state = DungeonBattleState.COMPLETED
         self._calculate_rewards()
         self.state = DungeonBattleState.REWARD
@@ -848,12 +867,13 @@ class DungeonBattleFlow:
         ]
         self.is_successful = (any(unit.is_alive() for unit in self.battle.player_units)
                               and len(alive_enemies) == 0 and not self._has_pending_spawns())
+        self.passed = any(unit.is_alive() for unit in self.battle.player_units)
         self.battle.state = BattleState.VICTORY if self.is_successful else BattleState.DEFEAT
         self.battle._finalize_effects()
         self.state = DungeonBattleState.COMPLETED if self.is_successful else DungeonBattleState.FAILED
         self._calculate_rewards()
         self.state = DungeonBattleState.REWARD
-        print("副本通过！" if self.is_successful else "副本超时，仍有敌方单位存活！")
+        print("副本通关！" if self.is_successful else "副本通过，仍有敌方单位存活！" if self.passed else "副本失败！")
     
     def _calculate_rewards(self):
         """计算奖励"""
@@ -891,6 +911,8 @@ class DungeonBattleFlow:
         
         # 检查所有玩家是否都同意
         required_players = set(self.players_ready.keys())
+        if self._is_team_dungeon() and len(required_players) != 4:
+            return
         if required_players and all(self.players_agree_4x.get(player_id, False) for player_id in required_players):
             self.can_use_4x = True
             if self.battle:
@@ -915,6 +937,12 @@ class DungeonBattleFlow:
         if getattr(enemy_unit, "mechanic_death_reported", False):
             return
         enemy_unit.mechanic_death_reported = True
+        group = getattr(enemy_unit, "authored_group", None)
+        if self._is_team_dungeon() and group and group["definition"].get("raid"):
+            if not group.get("rewarded") and not any(u.is_alive() for u in group["units"]):
+                group["rewarded"] = True
+                self.bosses_killed += 1
+            return
         # 更新击杀统计
         character_name = enemy_unit.character.name
         
@@ -1150,7 +1178,13 @@ class DungeonBattleFlow:
         reward_type = reward_dict.get("reward_type")
         detail = reward_dict.get("rewards", {})
         if reward_type == "exclusive_material":
-            self._distribute_material_reward("exclusive_material", int(detail.get("material_count", 0)))
+            quantity = int(detail.get("material_count", 0))
+            if self._is_team_dungeon() and quantity:
+                for owner in self._drop_assignment_order or [{"player_id": None, "player_name": "未分配"}]:
+                    self._record_drop_event(self._build_material_payload("exclusive_material", quantity),
+                                            owner=owner, source="reward", is_real_time=False)
+            else:
+                self._distribute_material_reward("exclusive_material", quantity)
         elif reward_type == "equipment_material":
             self._distribute_material_reward("equipment_material", int(detail.get("material_count", 0)))
         elif reward_type == "illustration_piece":

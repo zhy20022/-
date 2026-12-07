@@ -2,13 +2,14 @@ const assert = require('node:assert/strict')
 const { test } = require('node:test')
 const { sweepRequirement, sweepClearCount, bossMaterialCount, dungeonMaterialRewards, playbackTime } = require('../dist/dungeons/dungeon-rules')
 
-test('sweep counts separate all single clears, solo squad clears and flawless raids', () => {
+test('sweep counts solo squad clears and always excludes raids', () => {
   const row = { successfulAttempts: 10, bestRecord: { soloClears: 4, flawlessCount: 9 } }
   assert.equal(sweepClearCount('SINGLE', row), 10)
   assert.equal(sweepRequirement('SINGLE'), 10)
   assert.equal(sweepClearCount('SQUAD', row), 4)
   assert.equal(sweepRequirement('SQUAD'), 5)
-  assert.equal(sweepClearCount('TEAM', row), 9)
+  assert.equal(sweepClearCount('TEAM', row), 0)
+  assert.equal(sweepRequirement('TEAM'), 0)
   assert.equal(sweepClearCount('SQUAD', { successfulAttempts: 50 }), 0)
 })
 
@@ -26,6 +27,7 @@ test('partial dungeon runs grant only the matching material for each defeated bo
   assert.equal(raid.itemConfigId, 'exclusive_material')
   assert.equal(raid.quantity, 1)
   assert.equal(raid.payload.attributeType, null)
+  assert.equal(dungeonMaterialRewards('TEAM', 'FIRE', 3, 3, true)[0].quantity, 3)
   assert.equal(dungeonMaterialRewards('SERVER_BOSS', 'FIRE', 1, 1, true), null)
 })
 
@@ -33,6 +35,7 @@ test('room clock preserves elapsed time when unanimous consent changes speed', (
   const now = Date.parse('2026-11-10T08:00:00Z')
   const clock = { elapsed: 10, updatedAt: new Date(now - 10000).toISOString(), speed: 1 }
   assert.equal(playbackTime({ playback: clock }, now), 20)
+  assert.equal(playbackTime({ playback: { elapsed: 0, speed: 1, updatedAt: new Date(now).toISOString(), countdownEndsAt: new Date(now + 3000).toISOString() } }, now + 1000), 0)
   assert.equal(playbackTime({ playback: { elapsed: 20, updatedAt: new Date(now).toISOString(), speed: 4 } }, now + 10000), 60)
 })
 

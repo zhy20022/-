@@ -76,7 +76,9 @@ export class BattleSettlementService {
       if (!authoritative || authoritative.engineVersion !== 'authored-python-v1') {
         throw new BadRequestException('legacy battle entry; start a new server-computed battle');
       }
-      if (authoritative.duration > playbackTime(ticket) + 1) {
+      const onlineDungeon = this.dungeons.getOptional(input.dungeonId);
+      const raid = onlineDungeon?.dungeonType === 'TEAM';
+      if (authoritative.duration > playbackTime(ticket) + (raid ? 0 : 1)) {
         throw new BadRequestException('battle duration exceeds elapsed server time at maximum 4x speed');
       }
       player.flags = { ...player.flags, activeBattleSeed: null };
@@ -96,7 +98,9 @@ export class BattleSettlementService {
         where: { id: In(ownedIds), playerId: input.playerId },
         lock: { mode: 'pessimistic_write' },
       });
-      const assistCharacters = await this.friends.resolveAssistCharacters(input.playerId, assistIds, manager);
+      const assistCharacters = raid && ticket.roomId
+        ? await manager.find(PlayerCharacterEntity, { where: { id: In(assistIds) } })
+        : await this.friends.resolveAssistCharacters(input.playerId, assistIds, manager);
       const allCharacters = input.characterIds.map((characterId) =>
         ownedCharacters.find((character) => character.id === characterId) ||
         assistCharacters.find((character) => character.id === characterId)!,
@@ -106,7 +110,6 @@ export class BattleSettlementService {
         throw new BadRequestException('battle characters no longer match the server-issued ownership');
       }
 
-      const onlineDungeon = this.dungeons.getOptional(input.dungeonId);
       const experienceResult = onlineDungeon?.dungeonType === 'SINGLE'
         ? this.dungeons.calculateExperienceRewards(
           this.dungeons.assertCanEnter(input.dungeonId, allCharacters),
@@ -145,7 +148,7 @@ export class BattleSettlementService {
         }
       }
       const assistRewards: Array<{ helperPlayerId: string; helperCharacterId: string; recordId: string }> = [];
-      if (effectiveInput.success) {
+      if (effectiveInput.success && !raid) {
         const uniqueHelpers = new Map<string, PlayerCharacterEntity>();
         for (const character of assistCharacters) {
           if (!uniqueHelpers.has(character.playerId)) uniqueHelpers.set(character.playerId, character);
@@ -163,7 +166,8 @@ export class BattleSettlementService {
         }
       }
       const progress = await this.updateProgress(manager, effectiveInput, authoritative.noDeaths === true,
-        !ticket.roomId && assistIds.length === 0, Number(authoritative.bossesKilled || 0));
+        !ticket.roomId && assistIds.length === 0, Number(authoritative.bossesKilled || 0),
+        raid ? authoritative.passed ?? authoritative.success : undefined);
       const record = await manager.save(manager.create(BattleRecordEntity, {
         playerId: input.playerId,
         dungeonId: input.dungeonId,
@@ -179,6 +183,8 @@ export class BattleSettlementService {
           engineVersion: authoritative.engineVersion,
           serverBattleSeed: battleSeed,
           progressId: progress.id,
+          ...(raid ? { passed: authoritative.passed ?? authoritative.success, bossesKilled: authoritative.bossesKilled,
+            bossesSpawned: authoritative.bossesSpawned } : {}),
         },
       }));
       if (onlineDungeon?.dungeonType === 'SERVER_BOSS' && effectiveInput.success) {
@@ -199,7 +205,7 @@ export class BattleSettlementService {
         characters: updatedCharacters,
         assistRewards,
         serverRewards: experienceResult,
-        outcome: effectiveInput.success ? 'success' : 'failed',
+        outcome: effectiveInput.success ? 'success' : raid && authoritative.passed ? 'passed' : 'failed',
       };
     }, transactionManager);
   }
@@ -238,7 +244,7 @@ export class BattleSettlementService {
     }];
   }
 
-  private async updateProgress(manager: EntityManager, input: BattleSettlementInput, noDeaths = false, solo = false, bossesKilled = 0) {
+  private async updateProgress(manager: EntityManager, input: BattleSettlementInput, noDeaths = false, solo = false, bossesKilled = 0, raidPassed?: boolean) {
     const progress = manager.getRepository(DungeonProgressEntity);
     let row = await progress.findOne({
       where: { playerId: input.playerId, dungeonId: input.dungeonId },
@@ -258,9 +264,10 @@ export class BattleSettlementService {
     row.totalAttempts += 1;
     const flawlessCount = Number(row.bestRecord?.flawlessCount || 0) + (input.success && noDeaths ? 1 : 0);
     const soloClears = Number(row.bestRecord?.soloClears || 0) + (input.success && solo ? 1 : 0);
-    const maxBossesKilled = Math.max(Number(row.bestRecord?.maxBossesKilled || 0), input.success ? bossesKilled : 0);
+    const maxBossesKilled = Math.max(Number(row.bestRecord?.maxBossesKilled || 0), input.success || raidPassed !== undefined ? bossesKilled : 0);
+    const passedAttempts = Number(row.bestRecord?.passedAttempts || 0) + Number(Boolean(raidPassed));
     if (input.success) row.successfulAttempts += 1;
-    else row.failedAttempts += 1;
+    else if (!raidPassed) row.failedAttempts += 1;
     if (input.success && (row.bestDuration == null || input.duration < row.bestDuration)) {
       row.bestDuration = input.duration;
       row.bestRecord = {
@@ -270,7 +277,8 @@ export class BattleSettlementService {
         settledAt: new Date().toISOString(),
       };
     }
-    row.bestRecord = { ...row.bestRecord, flawlessCount, soloClears, maxBossesKilled };
+    row.bestRecord = { ...row.bestRecord, flawlessCount, soloClears, maxBossesKilled,
+      ...(raidPassed !== undefined ? { passedAttempts } : {}) };
     return progress.save(row);
   }
 
