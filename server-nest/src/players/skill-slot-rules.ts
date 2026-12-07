@@ -7,6 +7,15 @@ export const SKILL_SLOT_RULES = {
   authoredSkillLogic: { '1': 'A', '2': 'B', '3': 'C' },
 };
 
+export function defaultSkillSlots(skills: Array<{ skillId: string; logic: string }>): SkillSlots {
+  const byLogic = (logic: string) => skills.find(skill => skill.logic === logic)?.skillId || '';
+  return {
+    low: Array.from('AAAAA', byLogic),
+    mid: Array.from('BBC', byLogic),
+    high: Array.from('C', byLogic),
+  };
+}
+
 export function skillSlotError(slots: SkillSlots, skills: Array<{ skillId: string; logic: string }>): string | null {
   const counts = { A: 0, B: 0, C: 0 };
   const catalog = new Map(skills.map(skill => [skill.skillId, skill.logic]));

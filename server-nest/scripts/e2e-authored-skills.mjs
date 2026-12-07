@@ -79,6 +79,16 @@ try {
     const start = await request(`/dungeons/${playerId}/${dungeonId}/start`, { characterIds: [id] }, token);
     const ticket = (await db.query(`SELECT response FROM operation_requests WHERE "playerId"=$1 AND operation='battle-start' AND "idempotencyKey"=$2`, [playerId, start.battleSeed])).rows[0].response;
     const trusted = ticket.serverBattle;
+    assert.equal(trusted.duration, 60);
+    const casts = trusted.events.filter(event => event.event_type === 'skill' && event.payload?.caster_id === id);
+    assert.deepEqual(casts.map(event => event.time),
+      Array.from({ length: Math.floor(trusted.combatDuration) }, (_, i) => i + 1));
+    for (const { time, payload } of casts) {
+      assert(Number.isInteger(time) && time >= 1);
+      const tier = ['low', 'mid', 'high'][(time - 1) % 3];
+      assert.equal(payload.skill_tier, tier.toUpperCase());
+      assert(layouts[1][tier].includes(payload.skill_id));
+    }
     assert(trusted.events.some(e => e.payload?.skill_id === a));
     assert(trusted.events.some(e => e.payload?.skill_id === b));
     assert(trusted.events.some(e => e.payload?.skill_id === c));

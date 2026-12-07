@@ -4,7 +4,7 @@ import { EntityManager, In, Repository } from 'typeorm';
 import { applyCharacterExp, getExpForNextLevel, getExpRequiredToLevel, MAX_CHARACTER_LEVEL } from '../common/leveling';
 import { IdempotencyService } from '../common/idempotency.service';
 import { GameConfigsService } from '../configs/configs.service';
-import { SKILL_SLOT_RULES, skillSlotError } from './skill-slot-rules';
+import { SKILL_SLOT_RULES, defaultSkillSlots, skillSlotError } from './skill-slot-rules';
 import { characterStar, characterStats, starCost, STAR_MULTIPLIERS, EQUIPMENT_SLOTS, normalizeEquipmentSlot } from './star-rules';
 import { InventoryItemEntity, MailEntity, PlayerCharacterEntity, PlayerEntity } from '../database/entities';
 
@@ -73,7 +73,7 @@ export class PlayersService {
   }
 
   async starUp(playerId: string, characterId: string, idempotencyKey?: string) {
-    return this.idempotency.execute(playerId, 'character-star-up', idempotencyKey, { characterId }, async ({ manager, player }) => {
+    return this.idempotency.execute(playerId, 'character-star-up-v2', idempotencyKey, { characterId }, async ({ manager, player }) => {
       if (player.flags?.activeBattleSeed) throw new BadRequestException('请先完成当前战斗');
       const character = await manager.findOne(PlayerCharacterEntity, { where: { id: characterId, playerId }, lock: { mode: 'pessimistic_write' } });
       if (!character) throw new NotFoundException('character not found');
@@ -163,11 +163,12 @@ export class PlayersService {
     const unlockedSkills = await this.buildCharacterSkills(character);
     const saved = this.extractSkillSlots(character.skillSlots);
     await this.migrateAuthoredSlots(character, saved, unlockedSkills);
+    const isValid = !skillSlotError(saved, unlockedSkills);
     return {
       success: true,
       unlockedSkills,
-      skillSlots: !skillSlotError(saved, unlockedSkills) ? saved : this.defaultSkillSlots(unlockedSkills),
-      isValid: !skillSlotError(saved, unlockedSkills),
+      skillSlots: isValid ? saved : defaultSkillSlots(unlockedSkills),
+      isValid,
       rules: SKILL_SLOT_RULES,
     };
   }
@@ -189,7 +190,7 @@ export class PlayersService {
         updatedAt: new Date().toISOString(),
       };
       const saved = await manager.save(character);
-      return { success: true, message: 'skill configuration saved', skillSlots: normalized, character: this.serializeCharacter(saved) };
+      return { success: true, message: '技能配置已保存', skillSlots: normalized, character: this.serializeCharacter(saved) };
     });
   }
 
@@ -318,7 +319,8 @@ export class PlayersService {
   }
 
   private async migrateAuthoredSlots(character: PlayerCharacterEntity, slots: { low: string[]; mid: string[]; high: string[] }, skills: Array<{ skillId: string; logic: string }>) {
-    if (!this.configs.getAuthoredCharacterSkills(character.characterConfigId).length) return;
+    if (!this.configs.getAuthoredCharacterSkills(character.characterConfigId).length ||
+      !Object.values(slots).some(ids => ids.some(id => !id.includes(':')))) return;
     const legacy = await this.buildAttributeSkills(character.attributeType);
     const byId = new Map(legacy.map(skill => [skill.skillId, skill.logic]));
     for (const tier of ['low', 'mid', 'high'] as const) {
@@ -334,28 +336,17 @@ export class PlayersService {
     return normalized;
   }
 
-  private normalizeSkillSlots(input: Record<string, string[]>) {
+  private normalizeSkillSlots(input?: Record<string, string[]>) {
     return {
-      low: Array.isArray(input.low) ? input.low.map(String).filter(Boolean) : [],
-      mid: Array.isArray(input.mid) ? input.mid.map(String).filter(Boolean) : [],
-      high: Array.isArray(input.high) ? input.high.map(String).filter(Boolean) : [],
+      low: Array.isArray(input?.low) ? input.low.map(id => typeof id === 'string' ? id : '') : [],
+      mid: Array.isArray(input?.mid) ? input.mid.map(id => typeof id === 'string' ? id : '') : [],
+      high: Array.isArray(input?.high) ? input.high.map(id => typeof id === 'string' ? id : '') : [],
     };
   }
 
   private extractSkillSlots(payload: Record<string, unknown>) {
     const nested = (payload?.skillSlots || payload?.skill_slots || payload) as Record<string, string[]>;
     return this.normalizeSkillSlots(nested || {});
-  }
-
-  private defaultSkillSlots(skills: Array<{ skillId: string; tier: string }>) {
-    if (skills.length === 3 && skills.every(skill => skill.skillId.includes(':'))) {
-      return { low: Array(5).fill(skills[0].skillId) as string[], mid: [skills[1].skillId, skills[1].skillId, skills[2].skillId], high: [skills[2].skillId] };
-    }
-    return {
-      low: skills.filter((skill) => skill.tier === 'LOW').slice(0, 5).map((skill) => skill.skillId),
-      mid: skills.filter((skill) => skill.tier === 'MID').slice(0, 3).map((skill) => skill.skillId),
-      high: skills.filter((skill) => skill.tier === 'HIGH').slice(0, 1).map((skill) => skill.skillId),
-    };
   }
 
   private getEquippedIds(equipment: Record<string, unknown>) {

@@ -13,12 +13,12 @@ test('five star doubles base stats, equipment is added once, and legacy slots su
   assert.equal(full.stats.hp, base.hp * 2 + 100)
   assert.equal(characterStar({}), 1)
   assert.equal(normalizeEquipmentSlot('ACCESSORY'), 'RING')
-  assert.deepEqual([1, 2, 3, 4].map(starCost), [5, 10, 15, 20])
+  assert.deepEqual([1, 2, 3, 4].map(starCost), [10, 20, 30, 40])
 })
 
 test('star upgrades consume only the owned character fragments and preserve equipment', async () => {
   const character = { id: 'owned', characterConfigId: 'hero', level: 1, professionType: 'PHYSICAL_TANK', equipment: { weapon: { itemId: 'weapon' } } }
-  const shard = { quantity: 50 }
+  const shard = { quantity: 100 }
   const player = { flags: {} }
   const manager = {
     findOne: async (entity, query) => entity.name === 'PlayerCharacterEntity'

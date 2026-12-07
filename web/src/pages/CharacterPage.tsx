@@ -624,6 +624,7 @@ const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
   const [skillSlots, setSkillSlots] = useState<Record<'low' | 'mid' | 'high', string[]>>({ low: [], mid: [], high: [] })
   const [skillFeedback, setSkillFeedback] = useState<string | null>(null)
   const [skillConfigLoading, setSkillConfigLoading] = useState(true)
+  const [skillConfigSaving, setSkillConfigSaving] = useState(false)
   const [weaponActionItemId, setWeaponActionItemId] = useState<string | null>(null)
   const [materials, setMaterials] = useState<Record<string, MaterialEntry>>({})
   const [expAmount, setExpAmount] = useState(100)
@@ -1183,6 +1184,7 @@ const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
 
   const loadSkillConfig = async () => {
     setSkillConfigLoading(true)
+    setSkillFeedback(null)
     if (isFormalOnlineMode()) {
       try {
         const profile = await loadOnlineProfile(player)
@@ -1199,8 +1201,9 @@ const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
         }))
         setUnlockedSkills(skills)
         setSkillSlots(response.data?.skillSlots || { low: [], mid: [], high: [] })
-        setSkillFeedback('正式在线技能配置已加载，9 个技能槽从 1 级起开放。')
       } catch (error) {
+        setUnlockedSkills([])
+        setSkillSlots({ low: [], mid: [], high: [] })
         setSkillFeedback(getOnlineModeError(error, '加载技能配置失败'))
       } finally {
         setSkillConfigLoading(false)
@@ -1235,10 +1238,22 @@ const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
       next[tier][index] = skillId
       return next
     })
+    setSkillFeedback(null)
   }
+
+  const skillCounts = { A: 0, B: 0, C: 0 }
+  for (const id of Object.values(skillSlots).flat()) {
+    const logic = unlockedSkills.find(skill => skill.skill_id === id)?.skill_logic as keyof typeof skillCounts
+    if (logic in skillCounts) skillCounts[logic]++
+  }
+  const hasOnlineSkillSlots = Object.values(skillSlots).flat().length === 9
+  const skillCountsValid = skillCounts.A >= 5 && skillCounts.B <= 5 && skillCounts.C <= 3
+    && skillCounts.A + skillCounts.B + skillCounts.C === 9
 
   const saveSkillConfig = async () => {
     if (isFormalOnlineMode()) {
+      if (!hasOnlineSkillSlots || !skillCountsValid || skillConfigSaving) return
+      setSkillConfigSaving(true)
       try {
         const profile = await loadOnlineProfile(player)
         const response = await onlineApi.post(`/players/${profile.session.player.id}/characters/${character.character_id}/skills`, { skillSlots })
@@ -1246,6 +1261,8 @@ const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
         if (response.data?.character) onCharacterUpdated(mapOnlineCharacter(response.data.character))
       } catch (error) {
         setSkillFeedback(getOnlineModeError(error, '技能配置保存失败'))
+      } finally {
+        setSkillConfigSaving(false)
       }
       return
     }
@@ -1275,16 +1292,16 @@ const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
       : skill.skill_tier.toLowerCase() === tier || skill.skill_tier === tierName)
     return (
       <div className="skill-slot-group">
-        <h4>{label}</h4>
+        <h4>{label} <small>{count} 槽</small></h4>
         {Array.from({ length: count }).map((_, index) => (
           <select
             key={`${tier}_${index}`}
             aria-label={`${label}第${index + 1}槽`}
-            disabled={skillConfigLoading}
+            disabled={skillConfigLoading || skillConfigSaving}
             value={skillSlots[tier][index] || ''}
             onChange={(event) => updateSkillSlot(tier, index, event.target.value)}
           >
-            <option value="">请选择技能</option>
+            {!isFormalOnlineMode() && <option value="">请选择技能</option>}
             {options.map((skill) => (
               <option key={skill.skill_id} value={skill.skill_id}>
                 {skill.name} · {skill.skill_logic}
@@ -1364,7 +1381,7 @@ const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
               className={`tab-btn ${activeTab === 'skills' ? 'active' : ''}`}
               onClick={() => setActiveTab('skills')}
             >
-              技能
+              技能槽
             </button>
             <button
               className={`tab-btn ${activeTab === 'equipment' ? 'active' : ''}`}
@@ -1544,21 +1561,36 @@ const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
           {activeTab === 'skills' && (
             <div className="detail-section">
               <h3>9格技能配置</h3>
-              {skillFeedback && <div className="skill-config-feedback">{skillFeedback}</div>}
-              {isFormalOnlineMode() && (
+              {skillFeedback && <div className="skill-config-feedback" role="status">{skillFeedback}</div>}
+              {skillConfigLoading && <p role="status">正在加载技能槽…</p>}
+              {isFormalOnlineMode() && !skillConfigLoading && !hasOnlineSkillSlots && (
+                <button type="button" className="save-skill-config-btn" onClick={loadSkillConfig}>重新加载</button>
+              )}
+              {isFormalOnlineMode() && hasOnlineSkillSlots && (
+                <div className="skill-config-toolbar">
                 <label>
                   槽位分配
                   <select
                     aria-label="槽位分配"
-                    disabled={skillConfigLoading || unlockedSkills.length === 0}
+                    disabled={skillConfigLoading || skillConfigSaving || unlockedSkills.length === 0}
                     value={[skillSlots.low.length, skillSlots.mid.length, skillSlots.high.length].join('/')}
                     onChange={(event) => {
                       const sizes = event.target.value.split('/').map(Number)
-                      setSkillSlots(prev => ({
-                        low: Array.from({ length: sizes[0] }, (_, i) => prev.low[i] || ''),
-                        mid: Array.from({ length: sizes[1] }, (_, i) => prev.mid[i] || ''),
-                        high: Array.from({ length: sizes[2] }, (_, i) => prev.high[i] || ''),
-                      }))
+                      const skillId = (logic: string) => unlockedSkills.find(skill => skill.skill_logic === logic)?.skill_id || ''
+                      setSkillSlots(prev => {
+                        const low = Array.from({ length: sizes[0] }, (_, i) => prev.low[i] || skillId('A'))
+                        const mid = Array.from({ length: sizes[1] }, (_, i) => prev.mid[i] || skillId('B'))
+                        const high = Array.from({ length: sizes[2] }, (_, i) => prev.high[i] || skillId('B'))
+                        const a = skillId('A')
+                        let need = 5 - [...low, ...mid].filter(id => id === a).length
+                        for (const tier of [low, mid]) {
+                          for (let i = tier.length - 1; i >= 0 && need > 0; i--) {
+                            if (tier[i] !== a) { tier[i] = a; need-- }
+                          }
+                        }
+                        return { low, mid, high }
+                      })
+                      setSkillFeedback(null)
                     }}
                   >
                     {['5/3/1', '5/2/2', '4/4/1', '4/3/2', '3/3/3'].map(value => (
@@ -1566,20 +1598,28 @@ const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
                     ))}
                   </select>
                 </label>
+                <div className="skill-logic-counts" aria-label="逻辑技能装填数量">
+                  <span data-invalid={skillCounts.A < 5}>A {skillCounts.A} / 至少 5</span>
+                  <span data-invalid={skillCounts.B > 5}>B {skillCounts.B} / 最多 5</span>
+                  <span data-invalid={skillCounts.C > 3}>C {skillCounts.C} / 最多 3</span>
+                </div>
+                </div>
               )}
+              {(!isFormalOnlineMode() || hasOnlineSkillSlots) && <>
               <div className="skill-config-grid">
                 {renderSkillSelectors('low', '底级别技能', isFormalOnlineMode() ? skillSlots.low.length : 5)}
                 {renderSkillSelectors('mid', '中级别技能', isFormalOnlineMode() ? skillSlots.mid.length : 3)}
                 {renderSkillSelectors('high', '高级别技能', isFormalOnlineMode() ? skillSlots.high.length : 1)}
               </div>
-              <button className="save-skill-config-btn" disabled={skillConfigLoading || unlockedSkills.length === 0} onClick={saveSkillConfig}>
-                保存技能配置
+              <button className="save-skill-config-btn" disabled={skillConfigLoading || skillConfigSaving || unlockedSkills.length === 0 || (isFormalOnlineMode() && !skillCountsValid)} onClick={saveSkillConfig}>
+                {skillConfigSaving ? '正在保存…' : '保存技能配置'}
               </button>
+              </>}
               <div className="skills-detail-list">
                 {unlockedSkills.map((skill) => (
                   <div key={skill.skill_id} className="skill-detail-card">
                     <div className="skill-icon">
-                      <span>{skill.skill_tier.slice(0, 1)}</span>
+                      <span>{skill.skill_logic}</span>
                     </div>
                     <div className="skill-info">
                       <h4 className="skill-name">{skill.name}</h4>

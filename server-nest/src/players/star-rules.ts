@@ -5,7 +5,7 @@ export function characterStar(equipment?: Record<string, unknown>) {
   return Number.isInteger(value) && value >= 1 && value <= 5 ? value : 1;
 }
 export function starCost(star: number) {
-  return star < 5 ? star * 5 : 0;
+  return star < 5 ? star * 10 : 0;
 }
 export function normalizeEquipmentSlot(slot: string) {
   const aliases: Record<string, string> = { ACCESSORY: 'RING', HELMET: 'HEAD', 头盔: 'HEAD', 胸甲: 'CHEST', 肩甲: 'SHOULDERS', 手套: 'GLOVES', 护腿: 'LEGS', 靴子: 'BOOTS', 饰品: 'RING', 戒指: 'RING', 项链: 'NECKLACE' };

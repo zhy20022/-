@@ -119,10 +119,10 @@ def _cast(battle, caster, skill, allies, enemies):
         skill.use()
         battle._log(f'{caster.character.name} 使用技能 {skill.name}', 'skill', {
             'caster_id': caster.character.character_id, 'skill_id': skill.skill_id,
-            'skill_name': skill.name,
+            'skill_name': skill.name, 'skill_tier': skill.skill_tier.name,
         })
-        event = battle.battle_log.pop()
-        battle.battle_log.insert(log_index, event)
+        if len(battle.battle_log) > log_index:
+            battle.battle_log.insert(log_index, battle.battle_log.pop())
         for unit in allies + enemies:
             sync_max_health(unit)
         end_cast(battle, caster, before)
@@ -142,7 +142,7 @@ def _cast(battle, caster, skill, allies, enemies):
     skill.use()
     battle._log(f'{caster.character.name} 使用技能 {skill.name}', 'skill', {
         'caster_id': caster.character.character_id, 'skill_id': skill.skill_id,
-        'skill_name': skill.name, 'target_count': len(targets),
+        'skill_name': skill.name, 'skill_tier': skill.skill_tier.name, 'target_count': len(targets),
     })
     attack = max(0, caster.character.attack + modifiers(caster).get('attack', 0))
     if effect['kind'] == 'damage':

@@ -455,11 +455,13 @@ class DungeonBattleFlow:
             # 战斗中
             if self.battle:
                 self.battle.update(delta_time)
-                self.current_time += delta_time
+                if not getattr(self.battle, "spawn_before_cast", None):
+                    self.current_time += delta_time
                 self.duration = self.current_time
                 
                 # 生成怪物
-                self._spawn_monsters()
+                if not getattr(self.battle, "spawn_before_cast", None):
+                    self._spawn_monsters()
                 self._update_boss_mechanics()
                 self._update_team_pressure(delta_time)
                 

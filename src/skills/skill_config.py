@@ -55,6 +55,7 @@ class SkillConfig:
                         skill_manager.add_skill(skill)
         else:
             authored = authored_library(character)
+            skill_manager.use_timed_slots = getattr(character, "use_timed_skill_slots", False)
             configured_slots = getattr(character, "saved_skill_slots", None)
             # Nest persists the loadout inside the character's metadata envelope.
             if isinstance(configured_slots, dict):
@@ -66,15 +67,29 @@ class SkillConfig:
                 configured_slots = None
             if configured_slots:
                 for tier_key in ["low", "mid", "high"]:
-                    for skill_id in configured_slots.get(tier_key, []):
+                    ids = configured_slots.get(tier_key)
+                    for skill_id in (ids if isinstance(ids, list) else []):
+                        if not isinstance(skill_id, str):
+                            continue
                         skill = get_skill_by_id(skill_id)
                         if authored:
+                            prefix = character.attribute.attribute_type.name + "_"
+                            if not skill_id.startswith(prefix):
+                                skill = None
                             skill = authored.get(skill_id) or next((s for s in authored.values() if skill and s.skill_logic == skill.skill_logic), None)
                         if skill:
                             skill = deepcopy(skill)
                             skill.skill_tier = SkillTier[tier_key.upper()]
                             skill_manager.add_skill(skill)
-            else:
+                if skill_manager.use_timed_slots and (
+                    not skill_manager.validate_skill_configuration()[0]
+                    or any(not isinstance(configured_slots.get(t), list) or len(configured_slots[t]) != len(getattr(skill_manager, t + "_tier_slots").skills)
+                           for t in ("low", "mid", "high"))
+                ):
+                    for tier_key in ("low", "mid", "high"):
+                        getattr(skill_manager, tier_key + "_tier_slots").skills.clear()
+                    configured_slots = None
+            if not configured_slots:
                 # 默认给出一套合法9技能配置：底5、中3、高1，让1级角色也能完整战斗。
                 skill_database = get_skill_database()
                 all_skills = skill_database.get_skills_for_attribute(character.attribute.attribute_type)

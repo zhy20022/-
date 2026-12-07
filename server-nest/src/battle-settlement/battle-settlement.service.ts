@@ -113,7 +113,7 @@ export class BattleSettlementService {
       const experienceResult = onlineDungeon?.dungeonType === 'SINGLE'
         ? this.dungeons.calculateExperienceRewards(
           this.dungeons.assertCanEnter(input.dungeonId, allCharacters),
-          authoritative.duration,
+          authoritative.combatDuration ?? authoritative.duration,
           authoritative.singleMonstersKilled,
           authoritative.groupMonstersKilled,
         )

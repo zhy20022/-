@@ -78,7 +78,7 @@ class AuthoredCharacterTests(unittest.TestCase):
                                      {'kind':'damage', 'value':1, 'school':'physical'})
         self.assertEqual(before - target.current_health, 32)
 
-    def test_no_target_does_not_skip_cast_tier(self):
+    def test_timed_slots_advance_without_a_target(self):
         battle, caster, enemies = self.damage_encounter('char_038_fire_magic_ranged_dps', 1)
         enemies[0].current_health = 1
         battle.current_time = 1
@@ -86,11 +86,13 @@ class AuthoredCharacterTests(unittest.TestCase):
         self.assertEqual(caster.skill_manager.current_tier_index, 1)
         battle.current_time = 2
         battle._process_skill_casting(1)
-        self.assertEqual(caster.skill_manager.current_tier_index, 1)
+        self.assertEqual(caster.skill_manager.current_tier_index, 2)
+        self.assertEqual(battle.battle_log[-1]["payload"]["skill_tier"], "MID")
+        self.assertFalse(battle.battle_log[-1]["payload"]["applied"])
         enemies[0].current_health = 10000
         battle.current_time = 3
         battle._process_skill_casting(1)
-        self.assertEqual(caster.skill_manager.current_tier_index, 2)
+        self.assertEqual(caster.skill_manager.current_tier_index, 0)
 
     def damage_encounter(self, config_id, count):
         _, party = self.party(count + 1)

@@ -198,6 +198,7 @@ class SkillManager:
         
         # 上次释放时间
         self.last_skill_time = 0.0
+        self.use_timed_slots = False
     
     def add_skill(self, skill: Skill):
         """添加技能到对应梯度"""
@@ -220,10 +221,13 @@ class SkillManager:
             要释放的技能，如果还没到释放时间返回None
         """
         # 检查是否到了释放时间（每1秒释放一个）
-        if current_time - self.last_skill_time < 1.0:
+        cast_time = int(current_time + 1e-9) if self.use_timed_slots else current_time
+        if cast_time - self.last_skill_time < 1.0:
             return None
         
         # 获取当前梯度的技能槽
+        if self.use_timed_slots:
+            self.current_tier_index = (cast_time - 1) % len(self.tier_order)
         current_tier = self.tier_order[self.current_tier_index]
         
         if current_tier == SkillTier.LOW:
@@ -235,7 +239,7 @@ class SkillManager:
         
         # 移动到下一个梯度
         self.current_tier_index = (self.current_tier_index + 1) % len(self.tier_order)
-        self.last_skill_time = current_time
+        self.last_skill_time = cast_time
         
         return skill
     

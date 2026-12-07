@@ -35,13 +35,13 @@ try {
   const account = await call('/auth/register', { username: 'star_' + Date.now(), password: randomUUID() });
   const { id } = account.player, token = account.accessToken, characterId = randomUUID();
   await db.query(`INSERT INTO player_characters(id,"playerId","characterConfigId","attributeType","professionType",level) VALUES($1,$2,'char_001_water_physical_tank','WATER','PHYSICAL_TANK',1)`, [characterId, id]);
-  await db.query(`INSERT INTO inventory_items("playerId","itemConfigId","itemType",quantity,payload) VALUES($1,'char_001_water_physical_tank_shard','fragment',50,'{}')`, [id]);
+  await db.query(`INSERT INTO inventory_items("playerId","itemConfigId","itemType",quantity,payload) VALUES($1,'char_001_water_physical_tank_shard','fragment',100,'{}')`, [id]);
   const path = `/players/${id}/characters/${characterId}`;
   const before = (await call(`/players/${id}/profile`, undefined, token)).characters[0];
   const key = randomUUID();
   const repeated = await Promise.all([call(path + '/star-up', {}, token, 201, key), call(path + '/star-up', {}, token, 201, key)]);
   assert(repeated.every(row => row.character.star === 2));
-  assert.equal((await call(path + '/star-preview', undefined, token)).owned, 45);
+  assert.equal((await call(path + '/star-preview', undefined, token)).owned, 90);
   for (let star = 3; star <= 5; star++) assert.equal((await call(path + '/star-up', {}, token)).character.star, star);
   await call(path + '/star-up', {}, token, 400);
   const after = (await call(`/players/${id}/profile`, undefined, token)).characters[0];

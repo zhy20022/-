@@ -6,6 +6,7 @@ import { GachaRecordEntity, PlayerCharacterEntity, PlayerEntity } from '../datab
 import { GameConfigsService } from '../configs/configs.service';
 import { DailyGoalsService } from '../daily-goals/daily-goals.service';
 import { InventoryService } from '../inventory/inventory.service';
+import { defaultSkillSlots } from '../players/skill-slot-rules';
 
 export interface GachaEntry {
   entryId: string;
@@ -213,14 +214,14 @@ export class GachaService {
 
   private skillSlotsFromConfig(config: CharacterConfig | null) {
     const skills = config?.skills || [];
+    const authored = config && this.configs.getAuthoredCharacterSkills(config.id);
+    const loadout = authored && authored.length === 3 ? defaultSkillSlots(authored.map(skill => ({
+      skillId: `${config.id}:${skill.slot}`, logic: 'ABC'[skill.slot - 1],
+    }))) : undefined;
     return {
       configId: config?.id,
       configuredSkills: skills,
-      skillSlots: Object.fromEntries(
-        skills
-          .filter((skill) => skill.slot)
-          .map((skill) => [String(skill.slot), skill]),
-      ),
+      skillSlots: loadout,
     };
   }
 }

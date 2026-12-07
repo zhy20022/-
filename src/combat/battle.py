@@ -174,6 +174,9 @@ class Battle:
         
         # 更新战斗时间
         self.current_time += delta_time
+        spawn_before_cast = getattr(self, "spawn_before_cast", None)
+        if spawn_before_cast:
+            spawn_before_cast()
         
         # 检查战斗时间是否超时
         if self.current_time >= self.max_duration:
@@ -229,10 +232,15 @@ class Battle:
             
             skill = player_unit.skill_manager.get_next_skill(self.current_time)
             if skill:
+                manager = player_unit.skill_manager
                 if not self._cast_skill(player_unit, skill, self.enemy_units, self.player_units):
-                    # Waiting for a target is not a cast and must not skip a tier.
-                    manager = player_unit.skill_manager
-                    manager.current_tier_index = (manager.current_tier_index - 1) % 3
+                    if manager.use_timed_slots:
+                        self._log(f"{player_unit.character.name} 使用技能 {skill.name}（未生效）", "skill", {
+                            "caster_id": player_unit.character.character_id, "skill_id": skill.skill_id,
+                            "skill_name": skill.name, "skill_tier": skill.skill_tier.name, "applied": False,
+                        })
+                    else:
+                        manager.current_tier_index = (manager.current_tier_index - 1) % 3
             self._try_cast_exclusive_weapon_skill(player_unit)
         
         # 处理怪物单位的技能释放（使用AI）
@@ -407,6 +415,7 @@ class Battle:
                 "caster_id": caster.character.character_id,
                 "skill_id": skill.skill_id,
                 "skill_name": skill.name,
+                "skill_tier": skill.skill_tier.name,
                 "effect_tags": getattr(skill, "effect_tags", []),
                 "target_count": len(targets),
             }

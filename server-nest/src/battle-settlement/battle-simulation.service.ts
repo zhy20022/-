@@ -6,6 +6,7 @@ import { resolve } from 'node:path';
 export interface ServerBattle extends Record<string, unknown> {
   engineVersion: string;
   duration: number;
+  combatDuration?: number;
   success: boolean;
   survived: boolean;
   passed?: boolean;

@@ -1290,7 +1290,20 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 14px;
+  align-items: start;
 }
+
+.skill-config-toolbar, .skill-config-toolbar label, .skill-logic-counts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.skill-config-toolbar { margin-bottom: 12px; }
+.skill-config-toolbar select { min-height: 36px; }
+.skill-logic-counts { font-size: 12px; }
+.skill-logic-counts [data-invalid='true'] { color: #a4262c; font-weight: 700; }
 
 .skill-slot-group {
   display: grid;
@@ -1305,6 +1318,7 @@
   margin: 0;
   color: #2d3748;
 }
+.skill-slot-group h4 small { font-size: 11px; font-weight: 400; }
 
 .skill-slot-group select {
   width: 100%;
@@ -1312,6 +1326,10 @@
   padding: 8px;
   border: 1px solid #cbd5e0;
   border-radius: 7px;
+}
+
+@media (max-width: 600px) {
+  .skill-config-grid { grid-template-columns: minmax(0, 1fr); }
 }
 
 .no-equipment {

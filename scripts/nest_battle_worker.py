@@ -38,6 +38,7 @@ def character_from_snapshot(row):
                           level=int(row['level']))
     character.saved_skill_slots = row.get('skillSlots') or None
     character.character_config_id = row.get('characterConfigId', row['id'])
+    character.use_timed_skill_slots = True
     equipment = row.get('equipment') or {}
     star = equipment.get('star', 1)
     if not isinstance(star, int) or not 1 <= star <= 5:
@@ -95,6 +96,13 @@ def simulate(request):
     flow._calculate_rewards = lambda: None
     flow._start_actual_battle()
     battle = flow.battle
+    # Make waves scheduled on a cast second available to that second's skill.
+    def spawn_before_cast():
+        flow.current_time = battle.current_time
+        flow._spawn_monsters()
+
+    if kind == DungeonType.SINGLE:
+        battle.spawn_before_cast = spawn_before_cast
     battle.monster_runtime.rng = random.Random(request['seed'])
     metadata, frames = {}, []
     frame_interval = 1 if kind == DungeonType.TEAM else max(1, math.ceil(duration / 30))
@@ -143,7 +151,12 @@ def simulate(request):
             break
     alive = any(u.is_alive() for u in battle.player_units)
     success = flow.is_successful and alive
-    return {'engineVersion': 'authored-python-v1', 'duration': round(battle.current_time, 2),
+    # Keep the final state on screen until the minimum encounter time.
+    elapsed = max(battle.current_time, min(60, duration))
+    if frames[-1]['time'] < elapsed:
+        frames.append({**frames[-1], 'time': elapsed})
+    return {'engineVersion': 'authored-python-v1', 'duration': round(elapsed, 2),
+        'combatDuration': round(battle.current_time, 2),
         'success': success, 'survived': alive, 'passed': flow.passed if kind == DungeonType.TEAM else success,
         'noDeaths': all(u.is_alive() and not getattr(u, 'death_serial', 0) for u in battle.player_units),
         'bossesKilled': flow.bosses_killed,
