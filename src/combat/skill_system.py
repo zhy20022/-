@@ -11,7 +11,7 @@ import random
 
 class SkillLogic(Enum):
     """技能逻辑类型"""
-    A = "A逻辑技能"  # 至少5个及以上
+    A = "A逻辑技能"  # 至少3个
     B = "B逻辑技能"  # 不超过5个
     C = "C逻辑技能"  # 最多3个
 
@@ -290,9 +290,9 @@ class SkillManager:
         b_count = sum(1 for s in all_skills if s.skill_logic == SkillLogic.B)
         c_count = sum(1 for s in all_skills if s.skill_logic == SkillLogic.C)
         
-        # 检查A逻辑技能至少5个
-        if a_count < 5:
-            return False, f"A逻辑技能至少需要5个，当前为{a_count}"
+        # 检查A逻辑技能至少3个
+        if a_count < 3:
+            return False, f"A逻辑技能至少需要3个，当前为{a_count}"
         
         # 检查B逻辑技能不超过5个
         if b_count > 5:

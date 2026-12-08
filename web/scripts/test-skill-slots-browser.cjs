@@ -21,9 +21,10 @@ async function main() {
         const pathname = new URL(route.request().url()).pathname
         let payload = {}
         if (pathname.endsWith('/profile')) payload = { player, characters: [character], inventory: [] }
+        if (pathname.endsWith('/star-preview')) payload = { star: 1, multiplier: 1, owned: 0, required: 100 }
         if (pathname.endsWith('/progress')) payload = []
         if (pathname === '/api/dungeons') payload = { dungeons: [
-          { dungeonId: 'water_type_single_001', name: '水属性经验本', dungeonType: 'SINGLE', attributeType: 'WATER', difficulty: 'normal', duration: 60 },
+          { dungeonId: 'water_type_single_001', name: '水属性经验本', dungeonType: 'SINGLE', attributeType: 'WATER', difficulty: 'normal', duration: 60, rewardPreview: { title: '经验结晶', main: '通关奖励' } },
           { dungeonId: 'water_type_team_001', name: '水属性团本', dungeonType: 'TEAM', attributeType: 'WATER', difficulty: 'normal', duration: 180 },
         ] }
         if (pathname.endsWith('/skills')) {
@@ -35,24 +36,49 @@ async function main() {
       const openSkills = async () => {
         await page.goto('http://127.0.0.1:3017/#/characters')
         await page.locator('.character-card').first().click()
+        const modal = page.locator('.character-detail-modal')
+        assert(await modal.evaluate(el => getComputedStyle(el).backgroundColor === 'rgb(217, 233, 239)'))
+        for (const selector of ['.modal-header', '.character-star-panel', '.detail-tabs', '.action-buttons']) {
+          assert(await modal.locator(selector).evaluate(el => {
+            const { backgroundColor, color } = getComputedStyle(el)
+            return backgroundColor === 'rgba(255, 255, 255, 0.8)' && color === 'rgb(0, 0, 0)'
+          }))
+        }
+        await modal.getByRole('button', { name: '装备', exact: true }).click()
+        assert.equal(await modal.locator('.detail-section h3').evaluate(el => getComputedStyle(el).color), 'rgb(0, 0, 0)')
         await page.locator('.tab-btn').filter({ hasText: '技能' }).click()
         await page.getByLabel('槽位分配').waitFor()
         await page.locator('.skill-slot-group select').nth(8).waitFor()
       }
       await openSkills()
       const save = page.getByRole('button', { name: '保存技能配置', exact: true })
-      await page.getByLabel('底级别技能第1槽', { exact: true }).selectOption('B')
+      const selectSlot = (tier, pos, id) => page.getByLabel(`${tier}第${pos}槽`, { exact: true }).selectOption(id)
+      await selectSlot('底级别技能', 4, 'B')
+      await selectSlot('底级别技能', 5, 'B')
+      await selectSlot('中级别技能', 3, 'B')
+      assert(await save.isEnabled())
+      await selectSlot('高级别技能', 1, 'B')
       assert(await save.isDisabled())
-      await page.getByLabel('槽位分配').selectOption('3/3/3')
-      for (const [tier, ids] of Object.entries({ '底级别技能': ['A','A','A'], '中级别技能': ['A','A','B'], '高级别技能': ['C','C','C'] })) {
-        for (let i = 0; i < ids.length; i++) await page.getByLabel(`${tier}第${i+1}槽`, { exact: true }).selectOption(ids[i])
-      }
+      await selectSlot('高级别技能', 1, 'C')
+      await selectSlot('底级别技能', 1, 'B')
+      await selectSlot('中级别技能', 3, 'C')
+      assert(await save.isDisabled())
+      await selectSlot('底级别技能', 1, 'A')
+      await selectSlot('中级别技能', 3, 'B')
       await save.click()
       await page.getByText('技能配置已保存', { exact: true }).waitFor()
-      assert.deepEqual(slots, { low: ['A','A','A'], mid: ['A','A','B'], high: ['C','C','C'] })
+      assert.deepEqual(slots, { low: ['A','A','A','B','B'], mid: ['B','B','B'], high: ['C'] })
       await page.reload()
       await openSkills()
-      assert.equal(await page.getByLabel('槽位分配').inputValue(), '3/3/3')
+      assert.equal(await page.getByLabel('槽位分配').inputValue(), '5/3/1')
+      assert.equal(await page.getByLabel('中级别技能第3槽', { exact: true }).inputValue(), 'B')
+      await page.getByLabel('槽位分配').selectOption('4/3/2')
+      assert(await save.isEnabled())
+      await page.getByLabel('槽位分配').selectOption('3/3/3')
+      await selectSlot('中级别技能', 1, 'C')
+      await selectSlot('中级别技能', 2, 'C')
+      await selectSlot('高级别技能', 2, 'C')
+      assert(await save.isDisabled())
       assert.equal(await page.locator('.skill-slot-group select').count(), 9)
       await page.screenshot({ path: path.join(process.env.TEMP, `gamer-skills-${width}.png`) })
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth), false)
@@ -65,9 +91,10 @@ async function main() {
           const card = el.closest('.dungeon-card')
           return el.offsetWidth === card.clientWidth && el.offsetHeight === card.clientHeight
             && getComputedStyle(el).objectFit === 'cover'
-            && getComputedStyle(card.querySelector('h3')).color === 'rgb(245, 247, 246)'
+            && [...card.querySelectorAll('.dungeon-header h3, .dungeon-type-badge, .dungeon-inline-reward, .dungeon-actions button, .locked-text')]
+              .every(text => getComputedStyle(text).color === 'rgb(0, 0, 0)')
             && [...card.querySelectorAll('.dungeon-header, .dungeon-info, .dungeon-actions')]
-              .every(panel => getComputedStyle(panel).backgroundColor.endsWith(', 0.8)'))
+              .every(panel => getComputedStyle(panel).backgroundColor === 'rgba(255, 255, 255, 0.8)')
         }))
       }
       const card = page.locator('.dungeon-card:not(.locked)').first()

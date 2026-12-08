@@ -30,6 +30,6 @@ export function skillSlotError(slots: SkillSlots, skills: Array<{ skillId: strin
       counts[logic as keyof typeof counts]++;
     }
   }
-  if (counts.A < 5 || counts.B > 5 || counts.C > 3) return 'A技能至少5槽，B最多5槽，C最多3槽';
+  if (counts.A < 3 || counts.B > 5 || counts.C > 3) return 'A技能至少3槽，B最多5槽，C最多3槽';
   return null;
 }

@@ -56,16 +56,17 @@
 .app .dungeon-card .dungeon-header,
 .app .dungeon-card .dungeon-info,
 .app .dungeon-card .dungeon-actions {
-  background: rgb(16 23 28 / 80%);
-  color: #f5f7f6;
+  background: rgb(255 255 255 / 80%);
+  color: #000;
   padding: 8px;
   border-radius: 6px;
 }
 .app .dungeon-card .dungeon-header { flex-wrap: wrap; gap: 6px; margin: 0 0 60px; }
 .app .dungeon-card .dungeon-header h3 { font-size: 16px; margin: 0; overflow-wrap: anywhere; color: inherit; }
+.app .dungeon-card .dungeon-type-badge { color: inherit; border: 1px solid var(--element-primary); }
 .app .dungeon-card .dungeon-info { flex: 0 0 auto; margin-top: auto; }
 .app .dungeon-card .dungeon-quick-summary { margin: 0 0 6px; gap: 4px; }
-.app .dungeon-card .dungeon-quick-summary span { padding: 2px 4px; font-size: 11px; background: transparent; color: inherit; border-color: #ffffff38; }
+.app .dungeon-card .dungeon-quick-summary span { padding: 2px 4px; font-size: 11px; background: transparent; color: inherit; border-color: #0003; }
 .app .dungeon-inline-reward { display: flex; flex-direction: column; gap: 2px; font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
 .app .dungeon-inline-reward strong { font-weight: 600; }
 .app .dungeon-inline-boss { margin-top: 3px; font-size: 11px; line-height: 1.35; overflow-wrap: anywhere; }
@@ -73,8 +74,8 @@
 .app .dungeon-card .progress-item { margin-bottom: 2px; gap: 4px; font-size: 11px; line-height: 1.35; }
 .app .dungeon-card .dungeon-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .app .dungeon-card .dungeon-actions button { flex: 1 1 65px; min-width: 0; padding: 8px; white-space: normal; }
-.app .dungeon-card .dungeon-actions button { background: transparent; border: 1px solid #bcd3cd; color: inherit; }
-.app .dungeon-card .dungeon-actions button:hover { background: #ffffff26; }
+.app .dungeon-card .dungeon-actions button { background: transparent; border: 1px solid var(--element-primary); color: inherit; }
+.app .dungeon-card .dungeon-actions button:hover { background: #ffffff80; }
 .app .dungeon-card .locked-overlay { background: transparent; padding: 0; }
 .app .dungeon-card :is(.progress-label, .progress-value, .locked-text, .locked-hint) { color: inherit; }
 .app .dungeon-quick-summary { display: flex; flex-wrap: wrap; gap: 6px; }

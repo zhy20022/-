@@ -9,7 +9,7 @@ import { createIdempotencyKey, getOnlineModeError, isFormalOnlineMode, loadOnlin
 import './DungeonPage.css'
 import '../components/DungeonRoster.css'
 import ElementBadge from '../components/ElementBadge'
-import { elementThemeStyle, getAttributeColor } from '../services/elementTheme'
+import { elementThemeStyle } from '../services/elementTheme'
 import { safeErrorLog } from '../services/safeErrorLog'
 import { compareCharactersByNumber, getCharacterNumber, CharacterNumberSource } from '../services/characterCatalog'
 import { SeasonTabs } from '../components/SeasonTabs'
@@ -675,10 +675,7 @@ const DungeonPage: React.FC = () => {
                     <h3>{normalizeDungeonType(dungeon.dungeon_type) === 'SINGLE'
                       ? `${getAttributeName(dungeon.attribute_type)}属性经验本` : dungeon.name}</h3>
                     <div className="dungeon-badges">
-                      <span
-                        className="dungeon-type-badge"
-                        style={{ backgroundColor: getAttributeColor(dungeon.attribute_type) }}
-                      >
+                      <span className="dungeon-type-badge">
                         {getDungeonTypeShortText(dungeon.dungeon_type)}
                       </span>
                     </div>

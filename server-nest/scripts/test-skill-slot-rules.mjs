@@ -9,6 +9,7 @@ const valid = [
   { low: ['A','A','A','A'], mid: ['A','B','B','C'], high: ['C'] },
   { low: ['A','A','A','A'], mid: ['A','B','C'], high: ['B','C'] },
   { low: ['A','A','A'], mid: ['A','A','B'], high: ['C','C','C'] },
+  { low: ['A','A','A','B','B'], mid: ['B','B','B'], high: ['C'] },
 ];
 for (const slots of valid) assert.equal(skillSlotError(slots, skills), null);
 for (const tier of ['low', 'mid', 'high']) {
@@ -16,10 +17,17 @@ for (const tier of ['low', 'mid', 'high']) {
   slots[tier][0] = 'unknown';
   assert.ok(skillSlotError(slots, skills));
 }
-for (const [tier, logic] of [['low','C'], ['high','A'], ['low','B']]) {
+for (const [tier, logic] of [['low','C'], ['high','A']]) {
   const slots = structuredClone(valid[0]);
   slots[tier][0] = logic;
   assert.ok(skillSlotError(slots, skills));
+}
+for (const slots of [
+  { low: ['A','A','B','B','B'], mid: ['B','B','C'], high: ['C'] },
+  { low: ['A','A','A','B','B'], mid: ['B','B','B'], high: ['B'] },
+  { low: ['A','A','A'], mid: ['B','B','C'], high: ['C','C','C'] },
+]) {
+  assert.match(skillSlotError(slots, skills), /A技能至少3槽，B最多5槽，C最多3槽/);
 }
 assert.ok(skillSlotError({ low: ['A'], mid: ['B'], high: ['C'] }, skills));
 console.log('skill slot rules: five layouts, duplicates, unknown IDs, tier and count limits passed');
@@ -40,8 +48,10 @@ assert.equal(loaded.unlockedSkills.length, 3);
 assert.deepEqual(loaded.unlockedSkills.map(skill => skill.logic), ['A', 'B', 'C']);
 assert.equal(loaded.isValid, true);
 assert.equal(loaded.skillSlots.low[0], `${configId}:1`);
-await service.configureSkills('player', 'hero', loaded.skillSlots);
-assert.deepEqual((await service.getSkills('player', 'hero')).skillSlots, loaded.skillSlots);
+const newSlots = Object.fromEntries(Object.entries(valid.at(-1)).map(([tier, ids]) =>
+  [tier, ids.map(id => `${configId}:${'ABC'.indexOf(id) + 1}`)]));
+await service.configureSkills('player', 'hero', newSlots);
+assert.deepEqual((await service.getSkills('player', 'hero')).skillSlots, newSlots);
 const forged = structuredClone(loaded.skillSlots);
 forged.low[0] = 'another_character:1';
 await assert.rejects(service.configureSkills('player', 'hero', forged));

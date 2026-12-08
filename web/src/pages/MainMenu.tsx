@@ -42,7 +42,6 @@ const MainMenu: React.FC = () => {
           <button onClick={() => openMainRoute('/gacha')}>角色抽取</button>
           <button onClick={() => openMainRoute('/materials')}>背包</button>
           <button onClick={() => openMainRoute('/shop')}>活动商店</button>
-          <button onClick={() => openMainRoute('/world-boss')}>全服 Boss</button>
           <button onClick={() => openMainRoute('/achievements')}>成就</button>
           <button onClick={() => openMainRoute('/admin')}>管理入口</button>
           <button onClick={() => navigate('/online-admin')}>在线后台</button>

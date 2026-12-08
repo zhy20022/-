@@ -26,6 +26,17 @@ def equipped_skills(row, slots):
 
 
 class CharacterSkillAuditTests(unittest.TestCase):
+    def test_three_a_and_five_b_loadout_is_used_by_battle(self):
+        row = CATALOG["characters"][0]
+        a, b, c = [f"{row['id']}:{i}" for i in range(1, 4)]
+        slots = {"low": [a, a, a, b, b], "mid": [b, b, b], "high": [c]}
+        manager, skills = equipped_skills(row, {"skillSlots": slots})
+        self.assertEqual([s.skill_id for s in skills], slots["low"] + slots["mid"] + slots["high"])
+        self.assertTrue(manager.validate_skill_configuration()[0])
+        with patch('src.combat.skill_system.random.choice', side_effect=lambda choices: choices[0]):
+            casts = [manager.get_next_skill(t) for t in range(1, 7)]
+        self.assertEqual([s.skill_id for s in casts], [a, b, c] * 2)
+
     def test_online_ids_repetition_and_cross_tier_placement(self):
         for row in CATALOG["characters"]:
             with self.subTest(character=row["name"]):

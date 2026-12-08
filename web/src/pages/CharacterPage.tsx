@@ -1241,13 +1241,16 @@ const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
     setSkillFeedback(null)
   }
 
+  const minA = 3
+  const maxB = 5
+  const maxC = 3
   const skillCounts = { A: 0, B: 0, C: 0 }
   for (const id of Object.values(skillSlots).flat()) {
     const logic = unlockedSkills.find(skill => skill.skill_id === id)?.skill_logic as keyof typeof skillCounts
     if (logic in skillCounts) skillCounts[logic]++
   }
   const hasOnlineSkillSlots = Object.values(skillSlots).flat().length === 9
-  const skillCountsValid = skillCounts.A >= 5 && skillCounts.B <= 5 && skillCounts.C <= 3
+  const skillCountsValid = skillCounts.A >= minA && skillCounts.B <= maxB && skillCounts.C <= maxC
     && skillCounts.A + skillCounts.B + skillCounts.C === 9
 
   const saveSkillConfig = async () => {
@@ -1578,14 +1581,36 @@ const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
                       const sizes = event.target.value.split('/').map(Number)
                       const skillId = (logic: string) => unlockedSkills.find(skill => skill.skill_logic === logic)?.skill_id || ''
                       setSkillSlots(prev => {
-                        const low = Array.from({ length: sizes[0] }, (_, i) => prev.low[i] || skillId('A'))
-                        const mid = Array.from({ length: sizes[1] }, (_, i) => prev.mid[i] || skillId('B'))
-                        const high = Array.from({ length: sizes[2] }, (_, i) => prev.high[i] || skillId('B'))
                         const a = skillId('A')
-                        let need = 5 - [...low, ...mid].filter(id => id === a).length
-                        for (const tier of [low, mid]) {
-                          for (let i = tier.length - 1; i >= 0 && need > 0; i--) {
-                            if (tier[i] !== a) { tier[i] = a; need-- }
+                        const b = skillId('B')
+                        const c = skillId('C')
+                        const low = Array.from({ length: sizes[0] }, (_, i) => prev.low[i] || a)
+                        const mid = Array.from({ length: sizes[1] }, (_, i) => prev.mid[i] || a)
+                        const high = Array.from({ length: sizes[2] }, (_, i) => prev.high[i] || b)
+                        const slots = [...low, ...mid, ...high]
+                        let aCount = slots.filter(id => id === a).length
+                        let bCount = slots.filter(id => id === b).length
+                        let cCount = slots.filter(id => id === c).length
+                        // Repair the count limits without moving skills between tiers.
+                        for (const tier of [mid, low]) {
+                          for (let i = tier.length - 1; i >= 0; i--) {
+                            if (tier[i] === b && bCount > maxB) {
+                              tier[i] = a
+                              bCount--
+                              aCount++
+                            } else if (tier[i] === c && cCount > maxC) {
+                              tier[i] = a
+                              cCount--
+                              aCount++
+                            }
+                          }
+                        }
+                        for (const tier of [mid, low]) {
+                          for (let i = tier.length - 1; i >= 0 && aCount < minA; i--) {
+                            if (tier[i] !== a) {
+                              tier[i] = a
+                              aCount++
+                            }
                           }
                         }
                         return { low, mid, high }
@@ -1599,9 +1624,9 @@ const CharacterDetailModal: React.FC<CharacterDetailModalProps> = ({
                   </select>
                 </label>
                 <div className="skill-logic-counts" aria-label="逻辑技能装填数量">
-                  <span data-invalid={skillCounts.A < 5}>A {skillCounts.A} / 至少 5</span>
-                  <span data-invalid={skillCounts.B > 5}>B {skillCounts.B} / 最多 5</span>
-                  <span data-invalid={skillCounts.C > 3}>C {skillCounts.C} / 最多 3</span>
+                  <span data-invalid={skillCounts.A < minA}>A {skillCounts.A} / 至少 {minA}</span>
+                  <span data-invalid={skillCounts.B > maxB}>B {skillCounts.B} / 最多 {maxB}</span>
+                  <span data-invalid={skillCounts.C > maxC}>C {skillCounts.C} / 最多 {maxC}</span>
                 </div>
                 </div>
               )}
